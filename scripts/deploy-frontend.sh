@@ -124,7 +124,8 @@ server {
 }
 
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name $MAIN_DOMAIN www.$MAIN_DOMAIN;
     server_tokens off;
     client_max_body_size 35M;

@@ -137,6 +137,7 @@ upsert_env "CDI_AUTH_MODE" "$AUTH_MODE"
 upsert_env "CDI_JWT_SECRET" "$JWT_SECRET"
 upsert_env "CDI_AI_PROVIDER" "$AI_PROVIDER"
 upsert_env "CDI_PHI_RETENTION_DAYS" "2190"
+sed -i '/^CDI_PORT=/d' "$APP_DIR/.env"
 
 chown "$SERVICE_USER:$GROUP" "$APP_DIR/.env"
 chmod 600 "$APP_DIR/.env"
@@ -164,8 +165,7 @@ User=${SERVICE_USER}
 Group=${GROUP}
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=${APP_DIR}/.env
-Environment=CDI_PORT=%i
-ExecStart=${APP_DIR}/cdi-api
+ExecStart=/usr/bin/env CDI_PORT=%i ${APP_DIR}/cdi-api
 Restart=always
 RestartSec=3
 LimitNOFILE=65535
@@ -238,7 +238,8 @@ server {
 }
 
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name $API_DOMAIN;
     server_tokens off;
     client_max_body_size 35M;
