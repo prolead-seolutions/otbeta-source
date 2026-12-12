@@ -36,9 +36,17 @@ type jwtClaims struct {
 }
 
 var (
-	revokeMu    sync.Mutex
-	revokedJTIs = make(map[string]int64)
+	revokeMu     sync.Mutex
+	revokedJTIs  = make(map[string]int64)
+	revokedStore usecase.RevokedTokenRepository
 )
+
+// SetRevokedTokenRepository configures shared DB persistence for JWT revocations across cluster workers.
+func SetRevokedTokenRepository(repo usecase.RevokedTokenRepository) {
+	revokeMu.Lock()
+	revokedStore = repo
+	revokeMu.Unlock()
+}
 
 // RevokeToken adds a JWT's jti (or token digest) to the server-side revocation blocklist until expiration.
 func RevokeToken(rawToken string) {
@@ -71,7 +79,11 @@ func RevokeToken(rawToken string) {
 		}
 	}
 	revokedJTIs[key] = exp
+	store := revokedStore
 	revokeMu.Unlock()
+	if store != nil {
+		_ = store.Revoke(context.Background(), key, time.Unix(exp, 0).UTC())
+	}
 }
 
 func isTokenRevoked(jti, rawToken string) bool {
@@ -81,16 +93,22 @@ func isTokenRevoked(jti, rawToken string) bool {
 		key = hex.EncodeToString(sum[:])
 	}
 	revokeMu.Lock()
-	defer revokeMu.Unlock()
 	exp, ok := revokedJTIs[key]
-	if !ok {
-		return false
+	store := revokedStore
+	if ok {
+		if time.Now().Unix() > exp {
+			delete(revokedJTIs, key)
+			revokeMu.Unlock()
+			return false
+		}
+		revokeMu.Unlock()
+		return true
 	}
-	if time.Now().Unix() > exp {
-		delete(revokedJTIs, key)
-		return false
+	revokeMu.Unlock()
+	if store != nil && store.IsRevoked(context.Background(), key) {
+		return true
 	}
-	return true
+	return false
 }
 
 // SignHS256Token issues a standard HS256 JWT without third-party dependencies.

@@ -37,6 +37,8 @@ func NewRouter(h *Handler, allowedOrigins string) http.Handler {
 	mux.HandleFunc("GET /api/v1/users", RequireRoles(h.ListUsers, "ADMIN"))
 	mux.HandleFunc("POST /api/v1/users", RequireRoles(h.CreateUser, "ADMIN"))
 	mux.HandleFunc("PATCH /api/v1/users/{id}/status", RequireRoles(h.UpdateUserStatus, "ADMIN"))
+	mux.HandleFunc("POST /api/v1/users/{id}/reset-password", RequireRoles(h.AdminResetUserPassword, "ADMIN"))
+	mux.HandleFunc("POST /api/v1/users/{id}/reset-2fa", RequireRoles(h.AdminResetUser2FA, "ADMIN"))
 
 	mux.HandleFunc("GET /api/v1/audits", RequireRoles(h.ListAudits, "CDI_SPECIALIST", "AUDITOR", "CODING_LEAD", "PROVIDER", "ADMIN"))
 	mux.HandleFunc("POST /api/v1/audits", RequireRoles(h.CreateAudit, "CDI_SPECIALIST", "AUDITOR", "CODING_LEAD", "ADMIN"))

@@ -664,6 +664,45 @@ func (h *Handler) UpdateUserStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "active": req.Active})
 }
 
+func (h *Handler) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	if h.users == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "user repository not configured"})
+		return
+	}
+	id := r.PathValue("id")
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Password) < 8 {
+		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: "password must be at least 8 characters"})
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := h.users.UpdatePasswordHash(r.Context(), id, string(hash)); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "passwordReset": true})
+}
+
+func (h *Handler) AdminResetUser2FA(w http.ResponseWriter, r *http.Request) {
+	if h.users == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "user repository not configured"})
+		return
+	}
+	id := r.PathValue("id")
+	if err := h.users.UpdateTOTP(r.Context(), id, "", false); err != nil {
+		writeError(w, err)
+		return
+	}
+	_ = h.users.UpdateRecoveryCodes(r.Context(), id, "")
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "totpEnabled": false})
+}
+
 func (h *Handler) recordAuthEvent(r *http.Request, actor, role, eventType string, status int) {
 	if h.phiLogs == nil {
 		return

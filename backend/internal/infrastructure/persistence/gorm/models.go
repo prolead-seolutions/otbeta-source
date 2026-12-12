@@ -153,3 +153,11 @@ type UserModel struct {
 }
 
 func (UserModel) TableName() string { return "cdi_users" }
+
+// RevokedTokenModel persists revoked JWT JTIs across multi-instance backend workers.
+type RevokedTokenModel struct {
+	JTI       string    `gorm:"primaryKey;size:128"`
+	ExpiresAt time.Time `gorm:"index"`
+}
+
+func (RevokedTokenModel) TableName() string { return "cdi_revoked_tokens" }

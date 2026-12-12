@@ -433,6 +433,20 @@ func (r *GormUserRepository) UpdateActive(ctx context.Context, id string, active
 	return nil
 }
 
+func (r *GormUserRepository) UpdatePasswordHash(ctx context.Context, id, passwordHash string) error {
+	res := r.db.WithContext(ctx).Model(&UserModel{}).Where("id = ?", id).Updates(map[string]any{
+		"password_hash": passwordHash,
+		"updated_at":    time.Now().UTC(),
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return &domain.DomainError{Sentinel: domain.ErrNotFound, Message: "user " + id}
+	}
+	return nil
+}
+
 func (r *GormUserRepository) UpdateTOTP(ctx context.Context, id, secret string, enabled bool) error {
 	res := r.db.WithContext(ctx).Model(&UserModel{}).Where("id = ?", id).Updates(map[string]any{
 		"totp_secret":  secret,
@@ -478,4 +492,28 @@ func userToDomain(m *UserModel) *domain.User {
 		CreatedAt:         m.CreatedAt,
 		UpdatedAt:         m.UpdatedAt,
 	}
+}
+
+// GormRevokedTokenRepository implements usecase.RevokedTokenRepository using GORM.
+type GormRevokedTokenRepository struct {
+	db *gorm.DB
+}
+
+func NewGormRevokedTokenRepository(db *gorm.DB) *GormRevokedTokenRepository {
+	return &GormRevokedTokenRepository{db: db}
+}
+
+func (r *GormRevokedTokenRepository) Revoke(ctx context.Context, jti string, expiresAt time.Time) error {
+	// Periodically prune expired revocations
+	_ = r.db.WithContext(ctx).Where("expires_at < ?", time.Now().UTC()).Delete(&RevokedTokenModel{}).Error
+	m := &RevokedTokenModel{JTI: jti, ExpiresAt: expiresAt.UTC()}
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(m).Error
+}
+
+func (r *GormRevokedTokenRepository) IsRevoked(ctx context.Context, jti string) bool {
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&RevokedTokenModel{}).Where("jti = ? AND expires_at >= ?", jti, time.Now().UTC()).Count(&count).Error; err != nil {
+		return false
+	}
+	return count > 0
 }

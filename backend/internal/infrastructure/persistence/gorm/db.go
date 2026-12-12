@@ -36,6 +36,7 @@ func OpenDatabase(driver, dsn string) (*gorm.DB, error) {
 		&QueryAuditEventModel{},
 		&PHIAccessLogModel{},
 		&UserModel{},
+		&RevokedTokenModel{},
 	); err != nil {
 		return nil, err
 	}

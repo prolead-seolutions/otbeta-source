@@ -143,3 +143,9 @@ CREATE TABLE IF NOT EXISTS cdi_users (
     updated_at TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_cdi_users_role ON cdi_users (role);
+
+CREATE TABLE IF NOT EXISTS cdi_revoked_tokens (
+    jti VARCHAR(128) PRIMARY KEY,
+    expires_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_cdi_revoked_exp ON cdi_revoked_tokens (expires_at);

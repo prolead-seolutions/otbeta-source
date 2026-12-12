@@ -41,6 +41,8 @@ func main() {
 	phiRepo := gormpersistence.NewGormPHIAccessRepository(db)
 	guidelineRepo := gormpersistence.NewGormGuidelineRepository(db)
 	userRepo := gormpersistence.NewGormUserRepository(db)
+	revokedRepo := gormpersistence.NewGormRevokedTokenRepository(db)
+	httpadapter.SetRevokedTokenRepository(revokedRepo)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

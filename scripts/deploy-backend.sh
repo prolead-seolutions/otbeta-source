@@ -59,9 +59,9 @@ if ! command -v go &> /dev/null; then
 fi
 echo -e "${GREEN}✓ Go toolchain: $(go version)${NC}"
 
-echo -e "${YELLOW}Installing system packages (gcc, sqlite, tesseract-ocr, postgresql, nginx, ufw, rsync)...${NC}"
+echo -e "${YELLOW}Installing system packages (gcc, sqlite, tesseract-ocr, poppler-utils, postgresql, nginx, certbot, ufw, rsync)...${NC}"
 apt-get update -qq
-apt-get install -y -qq git curl gcc libc6-dev libsqlite3-dev tesseract-ocr postgresql postgresql-contrib nginx ufw rsync
+apt-get install -y -qq git curl gcc libc6-dev libsqlite3-dev tesseract-ocr poppler-utils postgresql postgresql-contrib nginx certbot python3-certbot-nginx ufw rsync
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -226,6 +226,14 @@ EOF
 ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
 nginx -t && systemctl reload nginx
 
+read -p "Provision Let's Encrypt HTTPS/TLS for $API_DOMAIN with Certbot? (y/n) [default: n]: " SETUP_TLS
+SETUP_TLS=${SETUP_TLS:-n}
+if [ "$SETUP_TLS" = "y" ] || [ "$SETUP_TLS" = "Y" ]; then
+    read -p "Enter admin email for Let's Encrypt notifications: " TLS_EMAIL
+    certbot --nginx -d "$API_DOMAIN" --non-interactive --agree-tos --email "$TLS_EMAIL" --redirect || \
+        echo -e "${YELLOW}! Certbot failed (ensure DNS points to this server and ports 80/443 are open).${NC}"
+fi
+
 FIRST_PORT=$((BASE_PORT + 1))
 sleep 2
 if curl -sf "http://127.0.0.1:${FIRST_PORT}/api/v1/health" | grep -q '"status":"ok"'; then
@@ -238,4 +246,24 @@ read -p "Do you want to create an initial ADMIN superuser now? (y/n) [default: n
 CREATE_SUPERUSER=${CREATE_SUPERUSER:-n}
 if [ "$CREATE_SUPERUSER" = "y" ] || [ "$CREATE_SUPERUSER" = "Y" ]; then
     sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && ./cdi-createsuperuser"
+fi
+
+read -p "Configure daily automated PostgreSQL backups at 02:00 UTC (30-day retention)? (y/n) [default: y]: " SETUP_BACKUPS
+SETUP_BACKUPS=${SETUP_BACKUPS:-y}
+if [ "$SETUP_BACKUPS" = "y" ] || [ "$SETUP_BACKUPS" = "Y" ]; then
+    BACKUP_DIR="/opt/otbeta/backups/postgres"
+    mkdir -p "$BACKUP_DIR"
+    chown -R postgres:postgres /opt/otbeta/backups
+    cat << BACKUP_EOF > "$APP_DIR/backup_postgres.sh"
+#!/bin/bash
+set -e
+DATE=\$(date +"%Y%m%d_%H%M%S")
+BACKUP_FILE="${BACKUP_DIR}/${DB_NAME}_\${DATE}.sql.gz"
+sudo -u postgres pg_dump "${DB_NAME}" | gzip > "\${BACKUP_FILE}"
+chmod 600 "\${BACKUP_FILE}"
+find "${BACKUP_DIR}" -name "*.sql.gz" -type f -mtime +30 -delete
+BACKUP_EOF
+    chmod 700 "$APP_DIR/backup_postgres.sh"
+    (crontab -l 2>/dev/null | grep -v "backup_postgres.sh"; echo "0 2 * * * $APP_DIR/backup_postgres.sh >> $APP_DIR/logs/backup.log 2>&1") | crontab -
+    echo -e "${GREEN}✓ Daily PostgreSQL backup cron installed (02:00 UTC)${NC}"
 fi

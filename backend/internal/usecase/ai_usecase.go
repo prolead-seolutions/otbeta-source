@@ -563,7 +563,7 @@ func extractTextFromPDF(ctx context.Context, pdfBytes []byte, ocrProvider Clinic
 		return "", fmt.Errorf("scanned PDF OCR requires poppler-utils (pdftoppm) installed on the server")
 	}
 	prefix := filepath.Join(tmpDir, "page")
-	if err := exec.CommandContext(ctx, pdftoppmPath, "-png", "-r", "200", pdfPath, prefix).Run(); err != nil {
+	if err := exec.CommandContext(ctx, pdftoppmPath, "-png", "-r", "200", "-f", "1", "-l", "20", pdfPath, prefix).Run(); err != nil {
 		return "", fmt.Errorf("pdftoppm failed: %w", err)
 	}
 
@@ -573,18 +573,38 @@ func extractTextFromPDF(ctx context.Context, pdfBytes []byte, ocrProvider Clinic
 	}
 	sort.Strings(pageFiles)
 
-	var combined strings.Builder
+	type pdfPageRes struct {
+		text string
+		err  error
+	}
+	pageResults := make([]pdfPageRes, len(pageFiles))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+
 	for idx, pFile := range pageFiles {
-		imgBytes, err := os.ReadFile(pFile)
-		if err != nil {
-			continue
+		wg.Add(1)
+		go func(i int, path string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			imgBytes, err := os.ReadFile(path)
+			if err != nil {
+				return
+			}
+			txt, err := ocrProvider.ExtractChartFromImage(ctx, imgBytes, "image/png")
+			pageResults[i] = pdfPageRes{text: strings.TrimSpace(txt), err: err}
+		}(idx, pFile)
+	}
+	wg.Wait()
+
+	var combined strings.Builder
+	for idx, res := range pageResults {
+		if res.err != nil {
+			return "", res.err
 		}
-		txt, err := ocrProvider.ExtractChartFromImage(ctx, imgBytes, "image/png")
-		if err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(txt) != "" {
-			combined.WriteString(fmt.Sprintf("--- PDF Page %d ---\n%s\n\n", idx+1, strings.TrimSpace(txt)))
+		if res.text != "" {
+			combined.WriteString(fmt.Sprintf("--- PDF Page %d ---\n%s\n\n", idx+1, res.text))
 		}
 	}
 	return strings.TrimSpace(combined.String()), nil

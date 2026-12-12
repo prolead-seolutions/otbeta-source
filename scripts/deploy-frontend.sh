@@ -44,7 +44,7 @@ fi
 echo -e "${GREEN}✓ Node $(node -v) / npm $(npm -v) active${NC}"
 
 apt-get update -qq
-apt-get install -y -qq nginx rsync
+apt-get install -y -qq nginx certbot python3-certbot-nginx rsync
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -126,3 +126,11 @@ ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
 echo -e "${GREEN}✓ Frontend deployed at http://$MAIN_DOMAIN${NC}"
+
+read -p "Provision Let's Encrypt HTTPS/TLS for $MAIN_DOMAIN & www.$MAIN_DOMAIN with Certbot? (y/n) [default: n]: " SETUP_TLS
+SETUP_TLS=${SETUP_TLS:-n}
+if [ "$SETUP_TLS" = "y" ] || [ "$SETUP_TLS" = "Y" ]; then
+    read -p "Enter admin email for Let's Encrypt notifications: " TLS_EMAIL
+    certbot --nginx -d "$MAIN_DOMAIN" -d "www.$MAIN_DOMAIN" --non-interactive --agree-tos --email "$TLS_EMAIL" --redirect || \
+        echo -e "${YELLOW}! Certbot failed (ensure DNS points to this server and ports 80/443 are open).${NC}"
+fi

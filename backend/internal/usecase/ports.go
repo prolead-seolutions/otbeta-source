@@ -69,6 +69,13 @@ type UserRepository interface {
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	List(ctx context.Context) ([]domain.User, error)
 	UpdateActive(ctx context.Context, id string, active bool) error
+	UpdatePasswordHash(ctx context.Context, id, passwordHash string) error
 	UpdateTOTP(ctx context.Context, id, secret string, enabled bool) error
 	UpdateRecoveryCodes(ctx context.Context, id, recoveryCodesJSON string) error
+}
+
+// RevokedTokenRepository persists revoked JWT JTIs across worker instances.
+type RevokedTokenRepository interface {
+	Revoke(ctx context.Context, jti string, expiresAt time.Time) error
+	IsRevoked(ctx context.Context, jti string) bool
 }

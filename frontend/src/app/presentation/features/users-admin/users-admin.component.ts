@@ -4,6 +4,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { environment } from '../../../../environments/environment';
 import { CdiUserRole } from '../../../core/application/facades/cdi-session.service';
+import { CdiWorkbenchFacade } from '../../../core/application/facades/cdi-workbench.facade';
 
 export interface CdiUserSummary {
   id: string;
@@ -26,6 +27,7 @@ export interface CdiUserSummary {
 })
 export class UsersAdminComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  readonly facade = inject(CdiWorkbenchFacade);
 
   readonly users = signal<CdiUserSummary[]>([]);
   readonly roles: CdiUserRole[] = ['CDI_SPECIALIST', 'AUDITOR', 'CODING_LEAD', 'PROVIDER', 'ADMIN'];
@@ -35,11 +37,14 @@ export class UsersAdminComponent implements OnInit {
   fullName = '';
   role: CdiUserRole = 'CDI_SPECIALIST';
   password = '';
+  resetTargetUser: CdiUserSummary | null = null;
+  resetPasswordValue = '';
   errorMsg = '';
   statusMsg = '';
 
   ngOnInit(): void {
     this.loadUsers();
+    this.facade.loadPhiAccessLogs();
   }
 
   loadUsers(): void {
@@ -83,5 +88,46 @@ export class UsersAdminComponent implements OnInit {
         next: () => this.loadUsers(),
         error: (err) => (this.errorMsg = err?.error?.error ?? 'Failed to update user status.')
       });
+  }
+
+  openPasswordReset(user: CdiUserSummary): void {
+    this.resetTargetUser = user;
+    this.resetPasswordValue = '';
+    this.errorMsg = '';
+    this.statusMsg = '';
+  }
+
+  submitPasswordReset(): void {
+    if (!this.resetTargetUser) {
+      return;
+    }
+    this.errorMsg = '';
+    this.statusMsg = '';
+    this.http
+      .post(`${environment.apiBaseUrl}/users/${this.resetTargetUser.id}/reset-password`, {
+        password: this.resetPasswordValue
+      })
+      .subscribe({
+        next: () => {
+          this.statusMsg = `Password reset for ${this.resetTargetUser?.username}.`;
+          this.resetTargetUser = null;
+          this.resetPasswordValue = '';
+        },
+        error: (err) => {
+          this.errorMsg = err?.error?.error ?? 'Failed to reset password (min 8 chars).';
+        }
+      });
+  }
+
+  reset2FA(user: CdiUserSummary): void {
+    this.errorMsg = '';
+    this.statusMsg = '';
+    this.http.post(`${environment.apiBaseUrl}/users/${user.id}/reset-2fa`, {}).subscribe({
+      next: () => {
+        this.statusMsg = `2FA disabled/reset for ${user.username}.`;
+        this.loadUsers();
+      },
+      error: (err) => (this.errorMsg = err?.error?.error ?? 'Failed to reset 2FA.')
+    });
   }
 }
