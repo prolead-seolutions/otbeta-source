@@ -44,7 +44,7 @@ fi
 echo -e "${GREEN}✓ Node $(node -v) / npm $(npm -v) active${NC}"
 
 apt-get update -qq
-apt-get install -y -qq nginx certbot python3-certbot-nginx rsync
+apt-get install -y -qq nginx rsync
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -96,12 +96,42 @@ echo -e "${GREEN}✓ Static assets deployed to $WEB_DIR${NC}"
 read -p "Enter primary frontend domain [default: $DEFAULT_DOMAIN]: " MAIN_DOMAIN
 MAIN_DOMAIN=${MAIN_DOMAIN:-$DEFAULT_DOMAIN}
 
-cat << EOF > /etc/nginx/sites-available/$APP_NAME
+read -p "Configure Cloudflare Origin SSL (copy & paste cert/key) for $MAIN_DOMAIN? (y/n) [default: y]: " SETUP_SSL
+SETUP_SSL=${SETUP_SSL:-y}
+
+if [ "$SETUP_SSL" = "y" ] || [ "$SETUP_SSL" = "Y" ]; then
+    mkdir -p "/etc/nginx/ssl/$MAIN_DOMAIN"
+    if [ ! -f "/etc/nginx/ssl/$MAIN_DOMAIN/cert.pem" ]; then
+        echo -e "${CYAN}Paste your Cloudflare Origin Certificate for $MAIN_DOMAIN, then press Ctrl+D on a new line:${NC}"
+        cat > "/etc/nginx/ssl/$MAIN_DOMAIN/cert.pem"
+    else
+        echo -e "${GREEN}✓ Existing certificate found at /etc/nginx/ssl/$MAIN_DOMAIN/cert.pem${NC}"
+    fi
+    if [ ! -f "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem" ]; then
+        echo -e "${CYAN}Paste your Cloudflare Origin Private Key for $MAIN_DOMAIN, then press Ctrl+D on a new line:${NC}"
+        cat > "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem"
+    else
+        echo -e "${GREEN}✓ Existing private key found at /etc/nginx/ssl/$MAIN_DOMAIN/key.pem${NC}"
+    fi
+    chmod 600 "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem"
+
+    cat << EOF > /etc/nginx/sites-available/$APP_NAME
 server {
     listen 80;
     server_name $MAIN_DOMAIN www.$MAIN_DOMAIN;
     server_tokens off;
-    client_max_body_size 15M;
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name $MAIN_DOMAIN www.$MAIN_DOMAIN;
+    server_tokens off;
+    client_max_body_size 35M;
+
+    ssl_certificate /etc/nginx/ssl/$MAIN_DOMAIN/cert.pem;
+    ssl_certificate_key /etc/nginx/ssl/$MAIN_DOMAIN/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
 
     root $WEB_DIR;
     index index.html;
@@ -121,16 +151,35 @@ server {
     }
 }
 EOF
+else
+    cat << EOF > /etc/nginx/sites-available/$APP_NAME
+server {
+    listen 80;
+    server_name $MAIN_DOMAIN www.$MAIN_DOMAIN;
+    server_tokens off;
+    client_max_body_size 35M;
+
+    root $WEB_DIR;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://otbeta_backend_cluster/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+        try_files \$uri \$uri/ /index.html;
+    }
+}
+EOF
+fi
 
 ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
-echo -e "${GREEN}✓ Frontend deployed at http://$MAIN_DOMAIN${NC}"
-
-read -p "Provision Let's Encrypt HTTPS/TLS for $MAIN_DOMAIN & www.$MAIN_DOMAIN with Certbot? (y/n) [default: n]: " SETUP_TLS
-SETUP_TLS=${SETUP_TLS:-n}
-if [ "$SETUP_TLS" = "y" ] || [ "$SETUP_TLS" = "Y" ]; then
-    read -p "Enter admin email for Let's Encrypt notifications: " TLS_EMAIL
-    certbot --nginx -d "$MAIN_DOMAIN" -d "www.$MAIN_DOMAIN" --non-interactive --agree-tos --email "$TLS_EMAIL" --redirect || \
-        echo -e "${YELLOW}! Certbot failed (ensure DNS points to this server and ports 80/443 are open).${NC}"
-fi
+echo -e "${GREEN}✓ Frontend deployed for $MAIN_DOMAIN${NC}"

@@ -59,9 +59,9 @@ if ! command -v go &> /dev/null; then
 fi
 echo -e "${GREEN}✓ Go toolchain: $(go version)${NC}"
 
-echo -e "${YELLOW}Installing system packages (gcc, sqlite, tesseract-ocr, poppler-utils, postgresql, nginx, certbot, ufw, rsync)...${NC}"
+echo -e "${YELLOW}Installing system packages (gcc, sqlite, tesseract-ocr, poppler-utils, postgresql, nginx, ufw, rsync)...${NC}"
 apt-get update -qq
-apt-get install -y -qq git curl gcc libc6-dev libsqlite3-dev tesseract-ocr poppler-utils postgresql postgresql-contrib nginx certbot python3-certbot-nginx ufw rsync
+apt-get install -y -qq git curl gcc libc6-dev libsqlite3-dev tesseract-ocr poppler-utils postgresql postgresql-contrib nginx ufw rsync
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -196,11 +196,30 @@ systemctl enable "${APP_NAME}.target"
 systemctl restart "${APP_NAME}.target"
 echo -e "${GREEN}✓ Started ${NUM_INSTANCES} backend worker(s)${NC}"
 
-# Nginx Upstream Config
+# Nginx Upstream Config + Cloudflare Origin SSL
 read -p "Enter API domain for Nginx [default: $DEFAULT_API_DOMAIN]: " API_DOMAIN
 API_DOMAIN=${API_DOMAIN:-$DEFAULT_API_DOMAIN}
 
-cat << EOF > /etc/nginx/sites-available/$APP_NAME
+read -p "Configure Cloudflare Origin SSL (copy & paste cert/key) for $API_DOMAIN? (y/n) [default: y]: " SETUP_SSL
+SETUP_SSL=${SETUP_SSL:-y}
+
+if [ "$SETUP_SSL" = "y" ] || [ "$SETUP_SSL" = "Y" ]; then
+    mkdir -p "/etc/nginx/ssl/$API_DOMAIN"
+    if [ ! -f "/etc/nginx/ssl/$API_DOMAIN/cert.pem" ]; then
+        echo -e "${CYAN}Paste your Cloudflare Origin Certificate for $API_DOMAIN, then press Ctrl+D on a new line:${NC}"
+        cat > "/etc/nginx/ssl/$API_DOMAIN/cert.pem"
+    else
+        echo -e "${GREEN}✓ Existing certificate found at /etc/nginx/ssl/$API_DOMAIN/cert.pem${NC}"
+    fi
+    if [ ! -f "/etc/nginx/ssl/$API_DOMAIN/key.pem" ]; then
+        echo -e "${CYAN}Paste your Cloudflare Origin Private Key for $API_DOMAIN, then press Ctrl+D on a new line:${NC}"
+        cat > "/etc/nginx/ssl/$API_DOMAIN/key.pem"
+    else
+        echo -e "${GREEN}✓ Existing private key found at /etc/nginx/ssl/$API_DOMAIN/key.pem${NC}"
+    fi
+    chmod 600 "/etc/nginx/ssl/$API_DOMAIN/key.pem"
+
+    cat << EOF > /etc/nginx/sites-available/$APP_NAME
 upstream otbeta_backend_cluster {
 $(echo -e "$UPSTREAM_SERVERS")
     keepalive 32;
@@ -209,7 +228,19 @@ $(echo -e "$UPSTREAM_SERVERS")
 server {
     listen 80;
     server_name $API_DOMAIN;
-    client_max_body_size 15M;
+    server_tokens off;
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name $API_DOMAIN;
+    server_tokens off;
+    client_max_body_size 35M;
+
+    ssl_certificate /etc/nginx/ssl/$API_DOMAIN/cert.pem;
+    ssl_certificate_key /etc/nginx/ssl/$API_DOMAIN/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
 
     location / {
         proxy_pass http://otbeta_backend_cluster;
@@ -222,17 +253,34 @@ server {
     }
 }
 EOF
+else
+    cat << EOF > /etc/nginx/sites-available/$APP_NAME
+upstream otbeta_backend_cluster {
+$(echo -e "$UPSTREAM_SERVERS")
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name $API_DOMAIN;
+    server_tokens off;
+    client_max_body_size 35M;
+
+    location / {
+        proxy_pass http://otbeta_backend_cluster;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+fi
 
 ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
 nginx -t && systemctl reload nginx
-
-read -p "Provision Let's Encrypt HTTPS/TLS for $API_DOMAIN with Certbot? (y/n) [default: n]: " SETUP_TLS
-SETUP_TLS=${SETUP_TLS:-n}
-if [ "$SETUP_TLS" = "y" ] || [ "$SETUP_TLS" = "Y" ]; then
-    read -p "Enter admin email for Let's Encrypt notifications: " TLS_EMAIL
-    certbot --nginx -d "$API_DOMAIN" --non-interactive --agree-tos --email "$TLS_EMAIL" --redirect || \
-        echo -e "${YELLOW}! Certbot failed (ensure DNS points to this server and ports 80/443 are open).${NC}"
-fi
 
 FIRST_PORT=$((BASE_PORT + 1))
 sleep 2
