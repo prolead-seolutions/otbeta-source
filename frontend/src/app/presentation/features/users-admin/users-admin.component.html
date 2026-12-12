@@ -1,0 +1,82 @@
+<div class="users-layout">
+  <section class="card">
+    <div class="users-head">
+      <div>
+        <h2>User &amp; Role Administration</h2>
+        <p class="subtext">Manage hospital CDI specialists, auditors, coding leads, and attending providers.</p>
+      </div>
+      <span class="badge badge-info">{{ users().length }} Account(s)</span>
+    </div>
+
+    <div class="alert-inline error" *ngIf="errorMsg">{{ errorMsg }}</div>
+    <div class="alert-inline ok" *ngIf="statusMsg">{{ statusMsg }}</div>
+
+    <div class="table-wrap">
+      <table class="users-table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Full Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>2FA</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let u of users()">
+            <td><strong>{{ u.username }}</strong></td>
+            <td>{{ u.fullName }}</td>
+            <td>{{ u.email }}</td>
+            <td><span class="badge badge-info">{{ u.role }}</span></td>
+            <td>
+              <span [class]="u.totpEnabled ? 'badge badge-success' : 'badge badge-warn'">
+                {{ u.totpEnabled ? 'Enabled' : 'Off' }}
+              </span>
+            </td>
+            <td>
+              <span [class]="u.active ? 'badge badge-success' : 'badge badge-danger'">
+                {{ u.active ? 'Active' : 'Disabled' }}
+              </span>
+            </td>
+            <td>
+              <button type="button" class="btn btn-secondary" (click)="toggleActive(u)">
+                {{ u.active ? 'Disable' : 'Enable' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="card">
+    <h3>Create Staff Account</h3>
+    <form class="create-user-form" (ngSubmit)="createUser()">
+      <div class="field-group">
+        <label for="newUsername">Username</label>
+        <input id="newUsername" name="username" [(ngModel)]="username" required placeholder="e.g. jsmith">
+      </div>
+      <div class="field-group">
+        <label for="newEmail">Email</label>
+        <input id="newEmail" name="email" type="email" [(ngModel)]="email" required placeholder="jsmith@otbeta.com">
+      </div>
+      <div class="field-group">
+        <label for="newFullName">Full Name</label>
+        <input id="newFullName" name="fullName" [(ngModel)]="fullName" placeholder="Dr. Jane Smith">
+      </div>
+      <div class="field-group">
+        <label for="newRole">RBAC Role</label>
+        <select id="newRole" name="role" [(ngModel)]="role">
+          <option *ngFor="let r of roles" [value]="r">{{ r }}</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="newPass">Temporary Password (min 8 chars)</label>
+        <input id="newPass" name="password" type="password" [(ngModel)]="password" required>
+      </div>
+      <button type="submit" class="btn btn-primary">Create User</button>
+    </form>
+  </aside>
+</div>

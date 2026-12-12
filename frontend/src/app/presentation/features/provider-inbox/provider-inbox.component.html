@@ -1,0 +1,61 @@
+<div class="provider-inbox-page">
+  <header class="card inbox-header">
+    <div>
+      <h2>Provider Query Inbox</h2>
+      <p class="subtext">
+        Nonleading CDI clarification requests awaiting attending provider clinical determination (AHIMA/ACDIS compliant).
+      </p>
+    </div>
+    <span class="badge badge-info">{{ inboxQueries().length }} Open Query(s)</span>
+  </header>
+
+  <div class="inbox-list" *ngIf="inboxQueries().length > 0; else emptyInbox">
+    <article class="card inbox-card" *ngFor="let q of inboxQueries()">
+      <div class="inbox-card-head">
+        <div>
+          <strong>{{ q.ruleId }}</strong>
+          <span class="meta-sep">&bull;</span>
+          <span class="subtext">{{ q.guidelineSource }}</span>
+        </div>
+        <span class="badge badge-warn">{{ q.status }}</span>
+      </div>
+
+      <div class="inbox-evidence">
+        <strong>Clinical Evidence:</strong> {{ q.clinicalEvidenceAndSource }}
+      </div>
+
+      <p class="inbox-question">{{ q.nonleadingQueryText }}</p>
+
+      <div class="inbox-options" *ngIf="q.options.length > 0">
+        <label class="option-row" *ngFor="let opt of q.options">
+          <input
+            type="radio"
+            [name]="'opt_' + q.id"
+            [value]="opt.label"
+            [(ngModel)]="selectedOption[q.id]">
+          <span>{{ opt.label }}</span>
+        </label>
+      </div>
+
+      <div class="inbox-notes">
+        <label [for]="'note_' + q.id">Additional Clinical Clarification / Free-Text Response</label>
+        <textarea
+          [id]="'note_' + q.id"
+          [(ngModel)]="customNotes[q.id]"
+          placeholder="Optional clinical specification or rationale..."></textarea>
+      </div>
+
+      <div class="inbox-actions">
+        <button type="button" class="btn btn-primary" (click)="submitResponse(q)">
+          Submit Provider Response
+        </button>
+      </div>
+    </article>
+  </div>
+
+  <ng-template #emptyInbox>
+    <div class="card empty-inbox">
+      <p>No approved or sent CDI queries are currently awaiting provider response.</p>
+    </div>
+  </ng-template>
+</div>

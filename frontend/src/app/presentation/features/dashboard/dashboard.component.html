@@ -1,0 +1,73 @@
+<div class="dashboard-container">
+  <section class="kpi-grid">
+    <article class="card kpi-card">
+      <span class="kpi-label">Encounter Audits</span>
+      <strong class="kpi-value">{{ facade.audits().length }}</strong>
+      <span class="kpi-note">14-section clinical charts stored</span>
+    </article>
+
+    <article class="card kpi-card">
+      <span class="kpi-label">Pending CDI Review</span>
+      <strong class="kpi-value">{{ facade.pendingReviewCount() }}</strong>
+      <span class="kpi-note">Human-in-the-loop approval required</span>
+    </article>
+
+    <article class="card kpi-card">
+      <span class="kpi-label">Compliance Blocked</span>
+      <strong class="kpi-value">{{ facade.blockedCount() }}</strong>
+      <span class="kpi-note">Prevented leading or unsupported queries</span>
+    </article>
+
+    <article class="card kpi-card">
+      <span class="kpi-label">Active FY 2027 Rules</span>
+      <strong class="kpi-value">{{ facade.rules().length }}</strong>
+      <span class="kpi-note">Version-controlled CMS/AHIMA catalog</span>
+    </article>
+  </section>
+
+  <section class="two-col-grid">
+    <article class="card">
+      <div class="section-header">
+        <div>
+          <h2>Encounter Audit Queue</h2>
+          <p class="section-desc">Select an encounter to complete the audit form or run the deterministic CDI pipeline.</p>
+        </div>
+        <button type="button" class="btn btn-primary" (click)="createAudit()">New Audit Chart</button>
+      </div>
+
+      <div class="audit-list" *ngIf="facade.audits().length > 0; else emptyAudits">
+        <div class="audit-row" *ngFor="let audit of facade.audits()">
+          <div class="audit-meta">
+            <div class="audit-title">
+              <strong>{{ audit.demographics.encounterId || audit.id }}</strong>
+              <span class="badge badge-info">{{ audit.demographics.patientMrn || 'No MRN' }}</span>
+              <span class="badge badge-warn">{{ audit.auditInfo.status }}</span>
+            </div>
+            <p class="audit-sub">
+              Principal Dx: {{ audit.diagnoses.principalDiagnosis || 'Unspecified' }} |
+              Admitted: {{ audit.demographics.admissionDate || 'N/A' }}
+            </p>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn btn-secondary" (click)="openAudit(audit)">Open Form</button>
+            <button type="button" class="btn btn-accent" (click)="runAuditPipeline(audit)">Evaluate Rules</button>
+          </div>
+        </div>
+      </div>
+
+      <ng-template #emptyAudits>
+        <p class="empty-state">No clinical audits found yet. Click "New Audit Chart" to start.</p>
+      </ng-template>
+    </article>
+
+    <article class="card">
+      <h2>11-Stage CDI Automation Pipeline</h2>
+      <p class="section-desc">
+        Software identifies documentation opportunities; it never assigns a diagnosis autonomously.
+      </p>
+      <ol class="pipeline-list">
+        <li *ngFor="let stage of pipelineStages">{{ stage }}</li>
+      </ol>
+    </article>
+  </section>
+</div>

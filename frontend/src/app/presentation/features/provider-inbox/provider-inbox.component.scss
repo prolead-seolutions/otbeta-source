@@ -1,0 +1,110 @@
+.provider-inbox-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.inbox-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.inbox-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.subtext {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.inbox-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.meta-sep {
+  margin: 0 0.4rem;
+  color: var(--text-muted);
+}
+
+.inbox-evidence {
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.85rem;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.inbox-question {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.inbox-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.87rem;
+  cursor: pointer;
+}
+
+.inbox-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.inbox-notes label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.inbox-notes textarea {
+  width: 100%;
+  min-height: 70px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.inbox-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.empty-inbox {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}

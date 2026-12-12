@@ -1,0 +1,83 @@
+.guidelines-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.search-bar-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.search-bar-card h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.subtext {
+  margin: 0.25rem 0 0;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
+.search-controls {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-controls input {
+  width: 280px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.86rem;
+}
+
+.guideline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 1rem;
+}
+
+.guideline-card h3 {
+  margin: 0.5rem 0 0.35rem;
+  font-size: 1rem;
+  color: var(--brand-primary);
+}
+
+.guideline-card h4 {
+  margin: 0.65rem 0 0.3rem;
+  font-size: 0.84rem;
+}
+
+.guide-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.page-ref {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.summary {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.rule-bullets {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  font-size: 0.83rem;
+}
+
+.trigger-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}

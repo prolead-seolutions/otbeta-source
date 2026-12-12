@@ -1,0 +1,143 @@
+<div class="query-layout">
+  <section class="card queue-panel">
+    <div class="queue-header">
+      <div>
+        <h2>Physician Query Review &amp; Compliance Queue</h2>
+        <p class="subtext">Queries remain staged for CDI specialist validation prior to provider delivery.</p>
+      </div>
+      <select [(ngModel)]="statusFilter" (ngModelChange)="applyFilter()" aria-label="Filter query status">
+        <option value="">All Statuses</option>
+        <option value="pending_cdi_review">Pending CDI Review</option>
+        <option value="compliance_blocked">Compliance Blocked</option>
+        <option value="approved">Approved</option>
+        <option value="sent_to_provider">Sent to Provider</option>
+        <option value="answered">Answered</option>
+      </select>
+    </div>
+
+    <div class="queue-list" *ngIf="facade.queries().length > 0; else emptyQueue">
+      <button
+        type="button"
+        class="queue-item"
+        *ngFor="let q of facade.queries()"
+        [class.selected]="selectedQuery?.id === q.id"
+        (click)="selectQuery(q)">
+        <div class="item-top">
+          <strong>{{ q.ruleId }}</strong>
+          <span [class]="statusBadgeClass(q.status)">{{ q.status }}</span>
+        </div>
+        <p class="item-issue">{{ q.documentationIssue }}</p>
+        <span class="item-meta">Audit: {{ q.auditId }} | Firewall: {{ q.complianceResult.firewallDecision }}</span>
+      </button>
+    </div>
+
+    <ng-template #emptyQueue>
+      <p class="empty-state">No generated queries yet. Run the CDI pipeline from the Audit Workbench.</p>
+    </ng-template>
+  </section>
+
+  <section class="card inspector-panel" *ngIf="selectedQuery; else pickQuery">
+    <div class="inspector-header">
+      <h2>Query Inspector — {{ selectedQuery.ruleId }}</h2>
+      <span [class]="statusBadgeClass(selectedQuery.status)">{{ selectedQuery.status }}</span>
+    </div>
+
+    <p class="guideline-ref">
+      <strong>Guideline Source:</strong> {{ selectedQuery.guidelineSource }} (Rule v{{ selectedQuery.ruleVersion }})
+    </p>
+
+    <div class="evidence-box">
+      <h3>Clinical Evidence &amp; Provenance</h3>
+      <p>{{ selectedQuery.clinicalEvidenceAndSource }}</p>
+    </div>
+
+    <div class="field-group">
+      <label>Nonleading Physician Query Text</label>
+      <textarea rows="5" [(ngModel)]="editedText"></textarea>
+    </div>
+
+    <div class="options-box" *ngIf="selectedQuery.options.length > 0">
+      <h3>Permitted Response Options</h3>
+      <ul>
+        <li *ngFor="let opt of selectedQuery.options">
+          <span>{{ opt.label }}</span>
+          <span class="badge badge-info" *ngIf="opt.isEscapeOption">AHIMA Escape Option</span>
+        </li>
+      </ul>
+    </div>
+
+    <div class="firewall-box" *ngIf="facade.liveComplianceCheck() as check">
+      <div class="firewall-head">
+        <strong>AHIMA / ACDIS Compliance Firewall</strong>
+        <span [class]="check.passed ? 'badge badge-success' : 'badge badge-danger'">
+          {{ check.firewallDecision }}
+        </span>
+      </div>
+      <ul class="violation-list" *ngIf="check.violations.length > 0">
+        <li *ngFor="let v of check.violations">
+          <strong>[{{ v.severity }}] {{ v.code }}:</strong> {{ v.message }}
+          <span *ngIf="v.matchedFragment"> (matched: "{{ v.matchedFragment }}")</span>
+        </li>
+      </ul>
+      <p class="clean-pass" *ngIf="check.violations.length === 0">
+        All 8 compliance firewall checks passed (non-leading, evidence-backed, escape options present).
+      </p>
+    </div>
+
+    <div class="form-grid reviewer-grid">
+      <div class="field-group">
+        <label>CDI Reviewer</label>
+        <input [(ngModel)]="reviewerName">
+      </div>
+      <div class="field-group">
+        <label>Review Notes</label>
+        <input [(ngModel)]="reviewNotes">
+      </div>
+    </div>
+
+    <div class="action-bar">
+      <button type="button" class="btn btn-secondary" (click)="runFirewallCheck()">Re-Check Firewall</button>
+      <button type="button" class="btn btn-accent" (click)="submitReview('approve')">Approve</button>
+      <button type="button" class="btn btn-primary" (click)="submitReview('send')">Approve &amp; Send to Provider</button>
+      <button type="button" class="btn btn-danger" (click)="submitReview('suppress')">Suppress</button>
+    </div>
+
+    <div class="response-section">
+      <h3>Provider Diagnostic Response</h3>
+      <div class="field-group">
+        <label>Attending / Provider Clarification Entry</label>
+        <textarea [(ngModel)]="providerResponseDraft" placeholder="Enter provider's final diagnostic statement..."></textarea>
+      </div>
+      <button type="button" class="btn btn-secondary" (click)="submitProviderResponse()">
+        Record Provider Response
+      </button>
+    </div>
+
+    <div class="history-section">
+      <h3>Immutable Compliance &amp; Review Audit Trail</h3>
+      <div class="history-list" *ngIf="facade.selectedQueryHistory().length > 0; else noHistory">
+        <div class="history-item" *ngFor="let ev of facade.selectedQueryHistory()">
+          <div class="history-top">
+            <strong>{{ ev.eventType }}</strong>
+            <span class="badge badge-info">{{ ev.actorRole }}</span>
+            <span class="history-time">{{ ev.createdAt | date:'short' }}</span>
+          </div>
+          <p class="history-meta">
+            Actor: {{ ev.actor }} | Status: {{ ev.previousStatus || 'none' }} -&gt; {{ ev.newStatus }} |
+            Firewall: {{ ev.firewallDecision }} ({{ ev.violationCount }} violations)
+          </p>
+          <p class="history-notes" *ngIf="ev.notes">{{ ev.notes }}</p>
+        </div>
+      </div>
+      <ng-template #noHistory>
+        <p class="empty-state">No audit events recorded for this query yet.</p>
+      </ng-template>
+    </div>
+  </section>
+
+  <ng-template #pickQuery>
+    <section class="card inspector-panel">
+      <p class="empty-state">Select a query from the queue to inspect clinical evidence, run the Compliance Firewall, or approve outreach.</p>
+    </section>
+  </ng-template>
+</div>

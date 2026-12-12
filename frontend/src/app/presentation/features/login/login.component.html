@@ -1,0 +1,50 @@
+<div class="login-shell">
+  <section class="card login-card">
+    <div class="login-brand">
+      <img src="otbeta-logo.jpg" alt="OTbeta" class="login-logo">
+      <div>
+        <h2>OT Beta CDI Intelligence</h2>
+        <p class="subtext">Sign in to access FY 2027 CDI Audits, Compliant Queries &amp; Coding Validation</p>
+      </div>
+    </div>
+
+    <div class="login-error" *ngIf="errorMsg">{{ errorMsg }}</div>
+
+    <form class="login-form" (ngSubmit)="signIn()">
+      <div class="field-group">
+        <label for="loginUsername">Username or Email</label>
+        <input
+          id="loginUsername"
+          name="username"
+          [(ngModel)]="username"
+          placeholder="e.g. admin or admin@otbeta.com"
+          required>
+      </div>
+
+      <div class="field-group">
+        <label for="loginPassword">Password</label>
+        <input
+          id="loginPassword"
+          type="password"
+          name="password"
+          [(ngModel)]="password"
+          placeholder="Enter your password"
+          required>
+      </div>
+
+      <div class="field-group" *ngIf="requires2fa">
+        <label for="loginTotp">2FA Authenticator or Recovery Code</label>
+        <input
+          id="loginTotp"
+          name="totpCode"
+          maxlength="12"
+          [(ngModel)]="totpCode"
+          placeholder="e.g. 123456 or ABCD-1234">
+      </div>
+
+      <button type="submit" class="btn btn-primary login-btn" [disabled]="submitting">
+        {{ submitting ? 'Signing in...' : 'Sign In to CDI Workspace' }}
+      </button>
+    </form>
+  </section>
+</div>

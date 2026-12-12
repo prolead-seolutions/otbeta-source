@@ -1,0 +1,695 @@
+<div class="workbench-layout">
+  <section class="card form-panel">
+    <header class="workbench-toolbar">
+      <div class="toolbar-left">
+        <div class="toolbar-title-row">
+          <h2>CDI Documentation Audit Form</h2>
+          <span class="badge badge-info">{{ draft.auditInfo.status || 'draft' }}</span>
+        </div>
+        <select
+          class="audit-selector"
+          [ngModel]="draft.id"
+          (ngModelChange)="onSelectAuditId($event)"
+          aria-label="Select saved encounter audit">
+          <option value="">-- New Unsaved Encounter --</option>
+          <option *ngFor="let item of facade.audits()" [value]="item.id">
+            {{ item.demographics.encounterId || item.id }} ({{ item.demographics.patientMrn || 'No MRN' }})
+          </option>
+        </select>
+      </div>
+
+      <div class="toolbar-actions">
+        <label class="btn btn-secondary ocr-file-btn">
+          Import FHIR R4
+          <input type="file" accept="application/json,.json" hidden (change)="onFhirFileSelected($event)">
+        </label>
+        <button type="button" class="btn btn-accent" (click)="toggleOcrPanel()">
+          {{ ocrPanelOpen ? 'Hide OCR Scan' : 'OCR Image Scan' }}
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="newAudit()">New Chart</button>
+        <button type="button" class="btn btn-secondary" (click)="saveOnly()" [disabled]="facade.loading()">
+          Save Draft
+        </button>
+        <button type="button" class="btn btn-primary" (click)="saveAndEvaluate()" [disabled]="facade.loading()">
+          Save &amp; Run CDI Pipeline
+        </button>
+      </div>
+    </header>
+
+    <section class="ocr-scanner-bar" *ngIf="ocrPanelOpen">
+      <div class="ocr-scanner-head">
+        <div>
+          <h3>OCR Document Scan &amp; Auto-Populate</h3>
+          <p class="ocr-subtitle">
+            Upload a chart, lab sheet, or progress note image. Direct HIPAA Safe Harbor PHI is redacted before structured form population.
+          </p>
+        </div>
+        <div class="ocr-head-controls">
+          <label class="ocr-enhance-toggle">
+            <input type="checkbox" [(ngModel)]="ocrEnhanceContrast">
+            <span>Enhance Contrast (B&amp;W)</span>
+          </label>
+          <label class="btn btn-secondary ocr-file-btn">
+            Choose Image(s) / PDF
+            <input
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp,application/pdf,.pdf"
+              hidden
+              (change)="onOcrFileSelected($event)">
+          </label>
+        </div>
+      </div>
+
+      <div
+        class="ocr-dropzone"
+        [class.drag-over]="ocrDragOver"
+        (dragover)="onOcrDragOver($event)"
+        (dragleave)="onOcrDragLeave($event)"
+        (drop)="onOcrDrop($event)">
+        <ng-container *ngIf="ocrImages.length > 0; else emptyDropzone">
+          <div class="ocr-gallery">
+            <div class="ocr-gallery-item" *ngFor="let img of ocrImages; let i = index">
+              <div *ngIf="img.mimeType === 'application/pdf'" class="ocr-pdf-thumb">PDF</div>
+              <img *ngIf="img.mimeType !== 'application/pdf'" [src]="img.imageBase64" [alt]="img.fileName || 'Uploaded chart image'" class="ocr-thumb">
+              <div class="ocr-item-meta">
+                <strong class="ocr-item-name">{{ i + 1 }}. {{ img.fileName }}</strong>
+                <div class="ocr-item-btns">
+                  <button type="button" class="ocr-move-btn" (click)="moveOcrImage(i, -1)" [disabled]="i === 0" aria-label="Move up">&larr;</button>
+                  <button type="button" class="ocr-move-btn" (click)="moveOcrImage(i, 1)" [disabled]="i === ocrImages.length - 1" aria-label="Move down">&rarr;</button>
+                  <button type="button" class="ocr-remove-btn" (click)="removeOcrImage(i)" aria-label="Remove image">&times;</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ocr-action-row">
+            <button
+              type="button"
+              class="btn btn-primary"
+              (click)="runOcrScanAndPopulate()"
+              [disabled]="facade.loading()">
+              {{ facade.loading() ? 'Scanning...' : 'Scan ' + ocrImages.length + ' Image(s) & Populate Form' }}
+            </button>
+            <button type="button" class="btn btn-secondary" (click)="clearOcrImage()">Clear All</button>
+          </div>
+        </ng-container>
+        <ng-template #emptyDropzone>
+          <p class="ocr-drop-hint">Drag &amp; drop one or more clinical chart/lab images here, or click <strong>Choose Image(s)</strong> above.</p>
+        </ng-template>
+      </div>
+
+      <div class="ocr-text-review" *ngIf="ocrRawText || facade.extractionResult()">
+        <div class="ocr-text-head">
+          <label for="ocr-extracted-text">OCR Extracted Text (PHI-Redacted — Editable)</label>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            (click)="extractFromOcrText()"
+            [disabled]="facade.loading() || !ocrRawText.trim()">
+            Re-Extract &amp; Populate
+          </button>
+        </div>
+        <textarea
+          id="ocr-extracted-text"
+          spellcheck="false"
+          [(ngModel)]="ocrRawText"
+          placeholder="OCR transcribed text appears here after scanning, or paste clinical text to extract..."></textarea>
+      </div>
+    </section>
+
+    <nav class="section-stepper" role="tablist" aria-label="CDI Audit Form Sections">
+      <button
+        *ngFor="let tab of sectionTabs"
+        type="button"
+        class="stepper-item"
+        [class.active]="activeTab === tab.id"
+        (click)="setTab(tab.id)">
+        <span class="stepper-badge">{{ tab.badge }}</span>
+        <span class="stepper-label">{{ tab.label }}</span>
+        <span class="stepper-count">{{ sectionFilledSummary(tab.id) }}</span>
+      </button>
+    </nav>
+
+    <div class="form-content">
+
+    <div class="tab-body" *ngIf="activeTab === 'demographics'">
+      <h3>Section 1: Patient Demographics &amp; Encounter</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Encounter ID</label>
+          <input [(ngModel)]="draft.demographics.encounterId" placeholder="e.g. ENC-2026-1042">
+        </div>
+        <div class="field-group">
+          <label>Patient MRN</label>
+          <input [(ngModel)]="draft.demographics.patientMrn" placeholder="e.g. MRN-884210">
+        </div>
+        <div class="field-group">
+          <label>Date of Birth</label>
+          <input type="date" [(ngModel)]="draft.demographics.dateOfBirth">
+        </div>
+        <div class="field-group">
+          <label>Gender</label>
+          <input [(ngModel)]="draft.demographics.gender">
+        </div>
+        <div class="field-group">
+          <label>Admission Date</label>
+          <input type="date" [(ngModel)]="draft.demographics.admissionDate">
+        </div>
+        <div class="field-group">
+          <label>Admission Time</label>
+          <input [(ngModel)]="draft.demographics.admissionTime" placeholder="HH:MM">
+        </div>
+        <div class="field-group">
+          <label>Discharge Date</label>
+          <input type="date" [(ngModel)]="draft.demographics.dischargeDate">
+        </div>
+        <div class="field-group">
+          <label>Discharge Time</label>
+          <input [(ngModel)]="draft.demographics.dischargeTime" placeholder="HH:MM">
+        </div>
+        <div class="field-group">
+          <label>Patient Status</label>
+          <select [(ngModel)]="draft.demographics.patientStatus">
+            <option value="Inpatient">Inpatient (UHDDS Sec. II &amp; III)</option>
+            <option value="Observation">Observation Stay (Sec. IV)</option>
+            <option value="Outpatient Surgery">Outpatient Surgery</option>
+          </select>
+        </div>
+      </div>
+
+      <h3>Section 2: Audit Information</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Review Date</label>
+          <input type="date" [(ngModel)]="draft.auditInfo.reviewDate">
+        </div>
+        <div class="field-group">
+          <label>Auditor</label>
+          <input [(ngModel)]="draft.auditInfo.auditor">
+        </div>
+        <div class="field-group">
+          <label>Audit Status</label>
+          <select [(ngModel)]="draft.auditInfo.status">
+            <option value="draft">Draft</option>
+            <option value="in_review">In Review</option>
+            <option value="query_pending">Query Pending</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'ed_hp'">
+      <h3>Section 3: Emergency Department</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Chief Complaint</label>
+          <textarea [(ngModel)]="draft.emergencyDepartment.chiefComplaint"></textarea>
+        </div>
+        <div class="field-group">
+          <label>ED Notes</label>
+          <textarea [(ngModel)]="draft.emergencyDepartment.edNotes"></textarea>
+        </div>
+        <div class="field-group">
+          <label>ED Diagnoses</label>
+          <textarea [(ngModel)]="draft.emergencyDepartment.edDiagnoses"></textarea>
+        </div>
+      </div>
+
+      <h3>Section 4: History &amp; Physical</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>History and Physical Summary</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.historyAndPhysical"></textarea>
+        </div>
+        <div class="field-group">
+          <label>History of Present Illness</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.historyOfPresentIllness"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Past Medical &amp; Surgical History</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.pastMedicalSurgicalHistory"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Family &amp; Social History</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.familyAndSocialHistory"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Physical Examination</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.physicalExamination"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Assessment &amp; Plan</label>
+          <textarea [(ngModel)]="draft.historyAndPhysical.assessmentAndPlan"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'diagnoses'">
+      <h3>Section 5: Provider Diagnoses</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Admitting Diagnosis</label>
+          <textarea [(ngModel)]="draft.diagnoses.admittingDiagnosis"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Principal Diagnosis</label>
+          <textarea [(ngModel)]="draft.diagnoses.principalDiagnosis"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Secondary Diagnoses</label>
+          <textarea [(ngModel)]="draft.diagnoses.secondaryDiagnoses"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Differential Diagnoses</label>
+          <textarea [(ngModel)]="draft.diagnoses.differentialDiagnoses"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Discharge Diagnoses</label>
+          <textarea [(ngModel)]="draft.diagnoses.dischargeDiagnoses"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Uncertain or Conflicting Diagnoses (Sec. III.C)</label>
+          <textarea [(ngModel)]="draft.diagnoses.uncertainOrConflictingDiagnoses"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'labs'">
+      <div class="section-heading">
+        <h3>Section 6: Laboratory Results</h3>
+        <span class="section-hint">Values are parsed deterministically for AKI, sepsis, heart failure &amp; respiratory failure rules.</span>
+      </div>
+      <div class="form-grid">
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.cbc.trim().length > 0">
+          <label>CBC</label>
+          <textarea spellcheck="false" placeholder="WBC, Hgb/Hct, Platelets..." [(ngModel)]="draft.laboratoryResults.cbc"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.cmpOrBmp.trim().length > 0">
+          <label>CMP / BMP</label>
+          <textarea spellcheck="false" placeholder="Cr (with baseline), BUN, eGFR, Na, K..." [(ngModel)]="draft.laboratoryResults.cmpOrBmp"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.abgOrVbg.trim().length > 0">
+          <label>ABG / VBG</label>
+          <textarea spellcheck="false" placeholder="pH, PaCO2, PaO2, HCO3, O2 delivery..." [(ngModel)]="draft.laboratoryResults.abgOrVbg"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.lactate.trim().length > 0">
+          <label>Lactate</label>
+          <textarea spellcheck="false" placeholder="Initial &amp; repeat lactate (mmol/L)..." [(ngModel)]="draft.laboratoryResults.lactate"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.troponinOrBnp.trim().length > 0">
+          <label>Troponin / BNP</label>
+          <textarea spellcheck="false" placeholder="BNP/NT-proBNP, Troponin I/T trends..." [(ngModel)]="draft.laboratoryResults.troponinOrBnp"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.culturesAndMicrobiology.trim().length > 0">
+          <label>Cultures &amp; Microbiology</label>
+          <textarea spellcheck="false" placeholder="Blood, urine, sputum cultures &amp; sensitivities..." [(ngModel)]="draft.laboratoryResults.culturesAndMicrobiology"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.coagulation.trim().length > 0">
+          <label>Coagulation</label>
+          <textarea spellcheck="false" placeholder="PT/INR, aPTT, D-dimer, fibrinogen..." [(ngModel)]="draft.laboratoryResults.coagulation"></textarea>
+        </div>
+        <div class="field-group" [class.has-value]="draft.laboratoryResults.otherLabsAndTrends.trim().length > 0">
+          <label>Other Labs &amp; Trends</label>
+          <textarea spellcheck="false" placeholder="Procalcitonin, albumin, prealbumin, serial trends..." [(ngModel)]="draft.laboratoryResults.otherLabsAndTrends"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'physician_meds'">
+      <h3>Section 7: Physician Documentation</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Daily Progress Notes</label>
+          <textarea [(ngModel)]="draft.physicianDocumentation.dailyProgressNotes"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Consultations &amp; Specialist Notes</label>
+          <textarea [(ngModel)]="draft.physicianDocumentation.consultationsAndSpecialistNotes"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Discharge Summary</label>
+          <textarea [(ngModel)]="draft.physicianDocumentation.dischargeSummary"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Conflicting Documentation (Sec. I.A.19)</label>
+          <textarea [(ngModel)]="draft.physicianDocumentation.conflictingDocumentation"></textarea>
+        </div>
+      </div>
+
+      <h3>Section 8: Medications &amp; Treatments</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Home Medications</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.homeMedications"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Inpatient Medications &amp; Indications</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.inpatientMedicationsAndIndications"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Antibiotics</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.antibiotics"></textarea>
+        </div>
+        <div class="field-group">
+          <label>IV Fluids &amp; Vasopressors</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.ivFluidsAndVasopressors"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Other Treatments &amp; Response</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.otherTreatmentsAndResponse"></textarea>
+        </div>
+        <div class="field-group">
+          <label>IV Fluids</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.ivFluids"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Other Medications</label>
+          <textarea [(ngModel)]="draft.medicationsAndTreatments.otherMedications"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'procedures_imaging'">
+      <h3>Section 9: Surgery &amp; Procedures</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Operative Report</label>
+          <textarea [(ngModel)]="draft.surgeryAndProcedures.operativeReport"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Procedure Notes</label>
+          <textarea [(ngModel)]="draft.surgeryAndProcedures.procedureNotes"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Complications (Sec. I.B.16)</label>
+          <textarea [(ngModel)]="draft.surgeryAndProcedures.complications"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Implants / Devices</label>
+          <textarea [(ngModel)]="draft.surgeryAndProcedures.implantsAndDevices"></textarea>
+        </div>
+      </div>
+
+      <h3>Section 10: Radiology &amp; Imaging</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>X-ray</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.xray"></textarea>
+        </div>
+        <div class="field-group">
+          <label>CT Scan</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.ctScan"></textarea>
+        </div>
+        <div class="field-group">
+          <label>MRI</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.mri"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Ultrasound</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.ultrasound"></textarea>
+        </div>
+        <div class="field-group">
+          <label>PET / Nuclear Medicine</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.petNuclearMedicine"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Other Imaging</label>
+          <textarea [(ngModel)]="draft.radiologyAndImaging.otherImaging"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'cardiac_interdisciplinary'">
+      <h3>Section 11: Cardiac &amp; Respiratory Diagnostics</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>EKG</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.ekg"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Echocardiogram / Ejection Fraction</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.echocardiogramEf"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Stress Test</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.stressTest"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Cardiac Catheterization</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.cardiacCatheterization"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Oxygen Requirements &amp; Baseline</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.oxygenRequirementsAndBaseline"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Mechanical Ventilation / BiPAP / CPAP</label>
+          <textarea [(ngModel)]="draft.cardiacAndRespiratoryDiagnostics.mechanicalVentilationBipapCpap"></textarea>
+        </div>
+      </div>
+
+      <h3>Section 12: Interdisciplinary Documentation (Sec. I.B.14 Clinician Exceptions)</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Nutrition / Malnutrition Assessment</label>
+          <textarea [(ngModel)]="draft.interdisciplinaryDocumentation.nutritionMalnutritionAssessment"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Wound Care / Pressure Injury Staging</label>
+          <textarea [(ngModel)]="draft.interdisciplinaryDocumentation.woundCarePressureInjuryStaging"></textarea>
+        </div>
+        <div class="field-group">
+          <label>PT / OT / Speech Therapy</label>
+          <textarea [(ngModel)]="draft.interdisciplinaryDocumentation.ptOtSpeechTherapy"></textarea>
+        </div>
+      </div>
+
+      <h3>Section 13: Clinical Validation</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Contradictory Findings</label>
+          <textarea [(ngModel)]="draft.clinicalValidation.contradictoryFindings"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Treatment Alignment</label>
+          <textarea [(ngModel)]="draft.clinicalValidation.treatment"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-body" *ngIf="activeTab === 'coding_drg'">
+      <h3>Section 14: Coding &amp; DRG Review and Final Audit</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label>Proposed Principal ICD-10-CM</label>
+          <input [(ngModel)]="draft.codingAndDrgAudit.proposedPrincipalIcd10Cm">
+        </div>
+        <div class="field-group">
+          <label>Working MS-DRG</label>
+          <input [(ngModel)]="draft.codingAndDrgAudit.workingMsDrg">
+        </div>
+        <div class="field-group">
+          <label>Final MS-DRG</label>
+          <input [(ngModel)]="draft.codingAndDrgAudit.finalMsDrg">
+        </div>
+        <div class="field-group">
+          <label>SOI / ROM</label>
+          <input [(ngModel)]="draft.codingAndDrgAudit.soiRom">
+        </div>
+        <div class="field-group">
+          <label>ICD-10-PCS Procedures</label>
+          <input [(ngModel)]="draft.codingAndDrgAudit.icd10PcsProcedures">
+        </div>
+        <div class="field-group">
+          <label>CC / MCC Review</label>
+          <textarea [(ngModel)]="draft.codingAndDrgAudit.ccMccReview"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Sequencing &amp; Coding Rationale</label>
+          <textarea [(ngModel)]="draft.codingAndDrgAudit.sequencingAndCodingRationale"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Documentation Deficiencies</label>
+          <textarea [(ngModel)]="draft.codingAndDrgAudit.documentationDeficiencies"></textarea>
+        </div>
+        <div class="field-group">
+          <label>Recommendations</label>
+          <textarea [(ngModel)]="draft.codingAndDrgAudit.recommendations"></textarea>
+        </div>
+      </div>
+
+      <div class="poa-header">
+        <h4>Secondary ICD-10-CM Codes &amp; POA Indicators (Appendix I)</h4>
+        <div class="poa-actions">
+          <button type="button" class="btn btn-accent" (click)="validateCoding()">
+            Validate FY 2027 Coding &amp; POA
+          </button>
+          <button type="button" class="btn btn-secondary" (click)="addSecondaryDiagnosisCode()">Add Code</button>
+        </div>
+      </div>
+      <div class="poa-row" *ngFor="let entry of draft.codingAndDrgAudit.secondaryIcd10CodesAndPoa; let i = index">
+        <input [(ngModel)]="entry.code" placeholder="ICD-10 Code (e.g. I50.23)">
+        <input [(ngModel)]="entry.description" placeholder="Diagnosis description">
+        <select [(ngModel)]="entry.poa" aria-label="POA indicator">
+          <option value="Y">POA: Y (Yes)</option>
+          <option value="N">POA: N (No)</option>
+          <option value="U">POA: U (Unknown)</option>
+          <option value="W">POA: W (Clinically Undetermined)</option>
+          <option value="E">POA: E (Exempt)</option>
+        </select>
+        <button type="button" class="btn btn-danger" (click)="removeSecondaryDiagnosisCode(i)">Remove</button>
+      </div>
+
+      <div class="coding-validation-box" *ngIf="facade.codingValidationReport() as report">
+        <div class="validation-head">
+          <strong>FY 2027 ICD-10-CM Tabular &amp; POA Audit</strong>
+          <span [class]="report.valid ? 'badge badge-success' : 'badge badge-danger'">
+            {{ report.valid ? 'VALIDATED' : 'CODING ERRORS DETECTED' }}
+          </span>
+        </div>
+        <ul class="coding-issues" *ngIf="report.issues.length > 0; else codingPass">
+          <li *ngFor="let issue of report.issues">
+            <span [class]="issue.severity === 'error' ? 'badge badge-danger' : 'badge badge-warn'">
+              {{ issue.severity }}
+            </span>
+            <strong>{{ issue.code }} ({{ issue.guidelineSection }}):</strong> {{ issue.message }}
+          </li>
+        </ul>
+        <ng-template #codingPass>
+          <p class="coding-pass">No FY 2027 sequencing, hypertension linkage, CKD/ESRD, or POA errors detected.</p>
+        </ng-template>
+      </div>
+    </div>
+
+        <footer class="section-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            (click)="prevTab()"
+            [disabled]="currentTabIndex() <= 0">
+            &larr; Previous Section
+          </button>
+          <span class="section-step-indicator">
+            Step {{ currentTabIndex() + 1 }} of {{ sectionTabs.length }}
+          </span>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            (click)="nextTab()"
+            [disabled]="currentTabIndex() >= sectionTabs.length - 1">
+            Next Section &rarr;
+          </button>
+        </footer>
+      </div>
+  </section>
+
+  <aside class="card pipeline-panel">
+    <h2>Live CDI Rule Evaluation Output</h2>
+    <p class="panel-subtitle">
+      Evaluates extracted clinical evidence against FY 2027 ICD-10-CM rules and Compliance Firewall.
+    </p>
+
+    <ng-container *ngIf="facade.pipelineResult() as result; else noEvaluation">
+      <div class="summary-chips">
+        <span class="badge badge-info">Clinical Sources: {{ result.clinicalDataExtractedCount }}</span>
+        <span class="badge badge-info">Provider Sources: {{ result.providerDocsExtractedCount }}</span>
+        <span class="badge badge-warn">Candidates: {{ result.queryCandidatesCount }}</span>
+        <span class="badge badge-danger">Manual Review: {{ result.manualReviewCount }}</span>
+      </div>
+
+      <div class="metrics-box" *ngIf="result.clinicalMetrics as m">
+        <h3>Parsed Quantitative Biomarkers</h3>
+        <div class="summary-chips">
+          <span class="badge badge-info" *ngIf="m.hasLvef">LVEF: {{ m.lvefPercent }}% ({{ m.hfPhenotypeHint }})</span>
+          <span class="badge badge-danger" *ngIf="m.isAkiByKdigo">KDIGO AKI (+{{ m.creatinineDelta | number:'1.1-2' }} mg/dL)</span>
+          <span class="badge badge-warn" *ngIf="m.hasLactate">Lactate: {{ m.lactate }} mmol/L</span>
+          <span class="badge badge-info" *ngIf="m.hasBnp">BNP: {{ m.bnp }} pg/mL</span>
+          <span class="badge badge-info" *ngIf="m.hasAbg">ABG pH {{ m.abgPh }} / PaCO2 {{ m.paco2 }} / PaO2 {{ m.pao2 }}</span>
+          <span class="badge badge-warn" *ngIf="m.hasBmi">BMI: {{ m.bmi }}</span>
+        </div>
+      </div>
+
+      <div class="timeline-box" *ngIf="result.timeline.length > 0">
+        <h3>Clinical Timeline</h3>
+        <div class="timeline-item" *ngFor="let ev of result.timeline">
+          <strong>{{ ev.stage }}</strong>
+          <p>{{ ev.summary }}</p>
+        </div>
+      </div>
+
+      <div class="eval-list">
+        <h3>Triggered Rule Evaluations ({{ result.evaluations.length }})</h3>
+        <article class="eval-card" *ngFor="let ev of result.evaluations">
+          <div class="eval-top">
+            <strong>{{ ev.ruleId }} — {{ ev.ruleName }}</strong>
+            <span [class]="outcomeBadgeClass(ev.outcome)">{{ ev.outcome }}</span>
+          </div>
+          <p class="eval-guideline">{{ ev.guidelineSource }} | v{{ ev.ruleVersion }}</p>
+          <p class="eval-gap">{{ ev.documentationGap }}</p>
+          <div class="evidence-list" *ngIf="ev.supportingMatches.length > 0">
+            <span class="evidence-tag" *ngFor="let m of ev.supportingMatches">
+              {{ m.source }}: {{ m.indicator }}
+            </span>
+          </div>
+          <div class="eval-footer" *ngIf="ev.proposedQueryDraft">
+            <button type="button" class="btn btn-secondary" (click)="openQueryReview()">
+              Inspect Query in Compliance Queue
+            </button>
+          </div>
+        </article>
+      </div>
+    </ng-container>
+
+    <ng-template #noEvaluation>
+      <p class="empty-state">
+        Click <strong>Save &amp; Run CDI Pipeline</strong> to inspect clinical timeline extraction, gap analysis, and compliant query drafts.
+      </p>
+    </ng-template>
+
+    <div class="report-export-box">
+      <div class="report-export-head">
+        <div>
+          <h3>CDI Audit Report &amp; Export</h3>
+          <p class="panel-subtitle">
+            Generate a grounded FY 2027 audit deliverable and export as PDF or Word (.docx).
+          </p>
+        </div>
+      </div>
+      <div class="report-export-actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="generateReport()"
+          [disabled]="!draft.id || facade.loading()">
+          Preview Report
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="downloadReport('pdf')"
+          [disabled]="!draft.id || facade.loading()">
+          Download PDF
+        </button>
+        <button
+          type="button"
+          class="btn btn-accent"
+          (click)="downloadReport('docx')"
+          [disabled]="!draft.id || facade.loading()">
+          Download Word (.docx)
+        </button>
+      </div>
+      <p class="report-save-hint" *ngIf="!draft.id">
+        Save the chart first to generate or download the PDF / Word report.
+      </p>
+
+      <div class="report-preview" *ngIf="facade.auditReport() as rep">
+        <div class="report-preview-meta">
+          <strong>{{ rep.reportId }}</strong>
+          <span class="badge badge-info">{{ rep.providerMode }}</span>
+        </div>
+        <p class="report-exec-summary">{{ rep.executiveSummary }}</p>
+      </div>
+    </div>
+  </aside>
+</div>

@@ -1,0 +1,241 @@
+#!/bin/bash
+# ==============================================================================
+# OT Beta — Production Backend Deployment Script
+# Multi-Instance Go Cluster & Nginx Upstream Load Balancing
+# Usage: sudo bash scripts/deploy-backend.sh
+# ==============================================================================
+
+set -e
+trap 'echo -e "\033[0;31m[ERROR] deploy-backend.sh failed at line $LINENO — exit code $?\033[0m" >&2' ERR
+
+APP_NAME="otbeta-backend"
+APP_DIR="/opt/otbeta/backend"
+SERVICE_USER="otbeta"
+GROUP="www-data"
+DEFAULT_INSTANCES=3
+BASE_PORT=8080 # Instances run on 8081, 8082, ...
+DEFAULT_API_DOMAIN="api.otbeta.com"
+
+DB_NAME="cdi_platform"
+DB_USER="cdi"
+DB_PASSWORD=""
+
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Please run as root (use: sudo bash scripts/deploy-backend.sh)${NC}"
+    exit 1
+fi
+
+echo -e "${BLUE}================================================================${NC}"
+echo -e "${CYAN}         OT Beta - Production Backend Cluster Deploy           ${NC}"
+echo -e "${BLUE}================================================================${NC}"
+
+read -p "How many backend API worker instances? [default: $DEFAULT_INSTANCES]: " NUM_INSTANCES
+NUM_INSTANCES=${NUM_INSTANCES:-$DEFAULT_INSTANCES}
+if ! [[ "$NUM_INSTANCES" =~ ^[0-9]+$ ]] || [ "$NUM_INSTANCES" -lt 1 ]; then
+    NUM_INSTANCES=$DEFAULT_INSTANCES
+fi
+echo -e "${GREEN}✓ Cluster size: $NUM_INSTANCES instance(s) (Ports $((BASE_PORT + 1))..$((BASE_PORT + NUM_INSTANCES)))${NC}"
+
+if ! id "$SERVICE_USER" &>/dev/null; then
+    useradd -m -s /bin/bash "$SERVICE_USER" || true
+fi
+
+# Ensure Go 1.22+
+export PATH=$PATH:/usr/local/go/bin
+if ! command -v go &> /dev/null; then
+    echo -e "${YELLOW}Go is not installed. Installing Go 1.22.10...${NC}"
+    wget -q https://go.dev/dl/go1.22.10.linux-amd64.tar.gz
+    rm -rf /usr/local/go
+    tar -C /usr/local -xzf go1.22.10.linux-amd64.tar.gz
+    rm -f go1.22.10.linux-amd64.tar.gz
+    echo "export PATH=\$PATH:/usr/local/go/bin" >> /etc/profile
+fi
+echo -e "${GREEN}✓ Go toolchain: $(go version)${NC}"
+
+echo -e "${YELLOW}Installing system packages (gcc, sqlite, tesseract-ocr, postgresql, nginx, ufw, rsync)...${NC}"
+apt-get update -qq
+apt-get install -y -qq git curl gcc libc6-dev libsqlite3-dev tesseract-ocr postgresql postgresql-contrib nginx ufw rsync
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SRC_DIR="$REPO_ROOT/backend"
+
+if [ ! -f "$SRC_DIR/go.mod" ]; then
+    echo -e "${RED}Error: backend/go.mod not found at $SRC_DIR${NC}"
+    exit 1
+fi
+
+mkdir -p "$APP_DIR/logs"
+rsync -a --delete --exclude='.env' --exclude='*.db' "$SRC_DIR/" "$APP_DIR/"
+chown -R "$SERVICE_USER:$GROUP" "$APP_DIR"
+
+# PostgreSQL Setup
+echo -e "${YELLOW}Configuring PostgreSQL database '$DB_NAME'...${NC}"
+systemctl start postgresql
+systemctl enable postgresql
+
+if [ -z "$DB_PASSWORD" ]; then
+    read -s -p "Enter PostgreSQL password for user '$DB_USER' (leave blank to auto-generate): " DB_PASSWORD
+    echo ""
+    if [ -z "$DB_PASSWORD" ]; then
+        DB_PASSWORD=$(openssl rand -hex 20)
+    fi
+fi
+
+sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE usename = '$DB_USER'" | grep -q 1 || \
+    sudo -u postgres psql -c "CREATE USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
+sudo -u postgres psql -c "ALTER USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 || \
+    sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;"
+sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;"
+echo -e "${GREEN}✓ PostgreSQL ready ($DB_NAME)${NC}"
+
+# Environment file (.env)
+if [ ! -f "$APP_DIR/.env" ]; then
+    if [ -f "$SRC_DIR/.env.example" ]; then
+        cp "$SRC_DIR/.env.example" "$APP_DIR/.env"
+    else
+        touch "$APP_DIR/.env"
+    fi
+fi
+
+upsert_env() {
+    local key="$1"
+    local val="$2"
+    if grep -q "^${key}=" "$APP_DIR/.env" 2>/dev/null; then
+        sed -i "s|^${key}=.*|${key}=${val}|g" "$APP_DIR/.env"
+    else
+        echo "${key}=${val}" >> "$APP_DIR/.env"
+    fi
+}
+
+read -p "Enter allowed CORS origin(s) [default: https://otbeta.com,https://www.otbeta.com]: " CORS_ORIGINS
+CORS_ORIGINS=${CORS_ORIGINS:-"https://otbeta.com,https://www.otbeta.com"}
+
+read -p "Auth mode (enforced / optional) [default: enforced]: " AUTH_MODE
+AUTH_MODE=${AUTH_MODE:-enforced}
+
+JWT_SECRET=$(grep "^CDI_JWT_SECRET=" "$APP_DIR/.env" | cut -d= -f2- || true)
+if [ -z "$JWT_SECRET" ] || [[ "$JWT_SECRET" == *"change-in-prod"* ]] || [[ "$JWT_SECRET" == *"replace-with"* ]]; then
+    JWT_SECRET=$(openssl rand -hex 32)
+fi
+
+read -p "AI Provider (offline / gemini / openai / ollama) [default: offline]: " AI_PROVIDER
+AI_PROVIDER=${AI_PROVIDER:-offline}
+
+upsert_env "CDI_DB_DRIVER" "postgres"
+upsert_env "CDI_DB_DSN" "postgres://${DB_USER}:${DB_PASSWORD}@127.0.0.1:5432/${DB_NAME}?sslmode=disable"
+upsert_env "CDI_CORS_ORIGINS" "$CORS_ORIGINS"
+upsert_env "CDI_AUTH_MODE" "$AUTH_MODE"
+upsert_env "CDI_JWT_SECRET" "$JWT_SECRET"
+upsert_env "CDI_AI_PROVIDER" "$AI_PROVIDER"
+upsert_env "CDI_PHI_RETENTION_DAYS" "2190"
+
+chown "$SERVICE_USER:$GROUP" "$APP_DIR/.env"
+chmod 600 "$APP_DIR/.env"
+echo -e "${GREEN}✓ Configured $APP_DIR/.env${NC}"
+
+# Build Go binaries
+echo -e "${YELLOW}Building OT Beta Go API & createsuperuser binaries...${NC}"
+cd "$APP_DIR"
+CGO_ENABLED=1 go build -o "$APP_DIR/cdi-api" ./cmd/api
+CGO_ENABLED=1 go build -o "$APP_DIR/cdi-createsuperuser" ./cmd/createsuperuser
+chown "$SERVICE_USER:$GROUP" "$APP_DIR/cdi-api" "$APP_DIR/cdi-createsuperuser"
+chmod 750 "$APP_DIR/cdi-api" "$APP_DIR/cdi-createsuperuser"
+echo -e "${GREEN}✓ Built $APP_DIR/cdi-api and $APP_DIR/cdi-createsuperuser${NC}"
+
+# Systemd template & target
+cat << EOF > /etc/systemd/system/${APP_NAME}@.service
+[Unit]
+Description=OT Beta CDI API Worker %i
+After=network.target postgresql.service
+PartOf=${APP_NAME}.target
+
+[Service]
+Type=simple
+User=${SERVICE_USER}
+Group=${GROUP}
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${APP_DIR}/.env
+Environment=CDI_PORT=%i
+ExecStart=${APP_DIR}/cdi-api
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=${APP_NAME}.target
+EOF
+
+WANTS_LIST=""
+UPSTREAM_SERVERS=""
+for ((i=1; i<=NUM_INSTANCES; i++)); do
+    PORT=$((BASE_PORT + i))
+    WANTS_LIST="${WANTS_LIST} ${APP_NAME}@${PORT}.service"
+    UPSTREAM_SERVERS="${UPSTREAM_SERVERS}    server 127.0.0.1:${PORT} max_fails=3 fail_timeout=15s;\n"
+done
+
+cat << EOF > /etc/systemd/system/${APP_NAME}.target
+[Unit]
+Description=OT Beta CDI Backend Cluster
+Wants=${WANTS_LIST}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable "${APP_NAME}.target"
+systemctl restart "${APP_NAME}.target"
+echo -e "${GREEN}✓ Started ${NUM_INSTANCES} backend worker(s)${NC}"
+
+# Nginx Upstream Config
+read -p "Enter API domain for Nginx [default: $DEFAULT_API_DOMAIN]: " API_DOMAIN
+API_DOMAIN=${API_DOMAIN:-$DEFAULT_API_DOMAIN}
+
+cat << EOF > /etc/nginx/sites-available/$APP_NAME
+upstream otbeta_backend_cluster {
+$(echo -e "$UPSTREAM_SERVERS")
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name $API_DOMAIN;
+    client_max_body_size 15M;
+
+    location / {
+        proxy_pass http://otbeta_backend_cluster;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+
+ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
+nginx -t && systemctl reload nginx
+
+FIRST_PORT=$((BASE_PORT + 1))
+sleep 2
+if curl -sf "http://127.0.0.1:${FIRST_PORT}/api/v1/health" | grep -q '"status":"ok"'; then
+    echo -e "${GREEN}✓ Backend health check passed on port ${FIRST_PORT}${NC}"
+else
+    echo -e "${YELLOW}! Health check pending — inspect logs via: journalctl -u '${APP_NAME}@*' -n 50${NC}"
+fi
+
+read -p "Do you want to create an initial ADMIN superuser now? (y/n) [default: n]: " CREATE_SUPERUSER
+CREATE_SUPERUSER=${CREATE_SUPERUSER:-n}
+if [ "$CREATE_SUPERUSER" = "y" ] || [ "$CREATE_SUPERUSER" = "Y" ]; then
+    sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && ./cdi-createsuperuser"
+fi

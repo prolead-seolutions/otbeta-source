@@ -1,0 +1,162 @@
+<div class="rules-layout">
+  <section class="card">
+    <div class="rules-header">
+      <div>
+        <h2>Version-Controlled CDI Rules (Backend Specification v1)</h2>
+        <p class="subtext">Machine-readable Universal and Disease-Specific rules anchored to FY 2027 CMS ICD-10-CM Guidelines.</p>
+      </div>
+      <div class="rules-controls">
+        <select [(ngModel)]="layerFilter" aria-label="Filter rule layer">
+          <option value="">All Rule Layers</option>
+          <option value="universal">Universal CDI Rules</option>
+          <option value="disease_specific">Disease-Specific Rules</option>
+        </select>
+        <button type="button" class="btn btn-primary" (click)="toggleCreateForm()">
+          {{ showCreateForm ? 'Close Form' : '+ Add New Rule' }}
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="exportRulesJson()">Export JSON</button>
+        <label class="btn btn-secondary">
+          Import JSON
+          <input type="file" accept="application/json,.json" hidden (change)="onImportRulesFile($event)">
+        </label>
+      </div>
+    </div>
+
+    <form class="create-rule-card" *ngIf="showCreateForm" (ngSubmit)="createRule()">
+      <h3>Create Custom CDI Rule</h3>
+      <div class="form-grid">
+        <div class="field-group">
+          <label for="ruleIdInput">Rule ID</label>
+          <input id="ruleIdInput" name="newRuleId" [(ngModel)]="newRuleId" placeholder="e.g. CARD_AFIB_001" required>
+        </div>
+        <div class="field-group">
+          <label for="ruleNameInput">Rule Name</label>
+          <input id="ruleNameInput" name="newRuleName" [(ngModel)]="newRuleName" placeholder="e.g. Atrial Fibrillation Type Specificity" required>
+        </div>
+        <div class="field-group">
+          <label for="ruleLayerSelect">Rule Layer</label>
+          <select id="ruleLayerSelect" name="newRuleLayer" [(ngModel)]="newRuleLayer">
+            <option value="disease_specific">Disease-Specific</option>
+            <option value="universal">Universal</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="ruleCategoryInput">Clinical Category</label>
+          <input id="ruleCategoryInput" name="newCategory" [(ngModel)]="newCategory" placeholder="e.g. Cardiology">
+        </div>
+        <div class="field-group">
+          <label for="ruleFamilyInput">Condition Family (Duplicate Group)</label>
+          <input id="ruleFamilyInput" name="newFamily" [(ngModel)]="newFamily" placeholder="e.g. Arrhythmia">
+        </div>
+        <div class="field-group">
+          <label for="ruleGapSelect">Gap Type</label>
+          <select id="ruleGapSelect" name="newGapType" [(ngModel)]="newGapType">
+            <option value="specificity">Specificity</option>
+            <option value="missing_diagnosis">Missing Diagnosis</option>
+            <option value="clinical_validation">Clinical Validation</option>
+            <option value="causality">Causality</option>
+            <option value="poa">POA</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="rulePrioritySelect">Priority</label>
+          <select id="rulePrioritySelect" name="newPriority" [(ngModel)]="newPriority">
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="ruleGuidelineInput">FY 2027 Guideline Source</label>
+          <input id="ruleGuidelineInput" name="newGuidelineSource" [(ngModel)]="newGuidelineSource">
+        </div>
+        <div class="field-group">
+          <label for="ruleTriggersInput">Trigger Keywords (comma-separated)</label>
+          <input id="ruleTriggersInput" name="newTriggers" [(ngModel)]="newTriggers" placeholder="e.g. atrial fibrillation, afib">
+        </div>
+        <div class="field-group">
+          <label for="ruleIndicatorsInput">Required Clinical Indicators (comma-separated)</label>
+          <input id="ruleIndicatorsInput" name="newRequiredIndicators" [(ngModel)]="newRequiredIndicators" placeholder="e.g. ekg, metoprolol, eliquis">
+        </div>
+        <div class="field-group">
+          <label for="ruleDocReqInput">Complete Documentation Phrases (comma-separated)</label>
+          <input id="ruleDocReqInput" name="newDocRequired" [(ngModel)]="newDocRequired" placeholder="e.g. paroxysmal atrial fibrillation, persistent atrial fibrillation">
+        </div>
+        <div class="field-group">
+          <label for="ruleTemplateInput">Nonleading Query Template</label>
+          <textarea id="ruleTemplateInput" name="newQueryTemplate" [(ngModel)]="newQueryTemplate" [placeholder]="'Use {{EVIDENCE}} for matched indicators...'"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="ruleResponsesInput">Allowed Responses (one per line, include Other &amp; Unable to determine)</label>
+          <textarea id="ruleResponsesInput" name="newAllowedResponses" [(ngModel)]="newAllowedResponses"></textarea>
+        </div>
+      </div>
+      <div class="create-rule-actions">
+        <button type="submit" class="btn btn-primary" [disabled]="facade.loading()">Save Rule</button>
+      </div>
+    </form>
+
+    <div class="table-wrap">
+      <table class="rules-table">
+        <thead>
+          <tr>
+            <th>Rule ID</th>
+            <th>Category</th>
+            <th>Gap Type</th>
+            <th>Priority</th>
+            <th>Version</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let r of filteredRules()">
+            <td><strong>{{ r.ruleId }}</strong><br><span class="rule-name">{{ r.ruleName }}</span></td>
+            <td>{{ r.clinicalCategory }}</td>
+            <td>{{ r.gapType }}</td>
+            <td><span class="badge badge-info">{{ r.priority }}</span></td>
+            <td>v{{ r.ruleVersion }}</td>
+            <td>
+              <span [class]="r.active ? 'badge badge-success' : 'badge badge-warn'">
+                {{ r.active ? 'Active' : 'Disabled' }}
+              </span>
+            </td>
+            <td class="cell-actions">
+              <button type="button" class="btn btn-secondary" (click)="inspectRule(r)">Inspect</button>
+              <button type="button" class="btn btn-secondary" (click)="toggleRule(r)">
+                {{ r.active ? 'Disable' : 'Enable' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="card" *ngIf="selectedRule as rule">
+    <h2>{{ rule.ruleId }} Specification</h2>
+    <p class="subtext">{{ rule.guidelineSource }} | Effective {{ rule.effectiveDate }}</p>
+
+    <div class="spec-block">
+      <h3>Triggers</h3>
+      <p>{{ rule.triggerKeywords.join(', ') }}</p>
+    </div>
+    <div class="spec-block">
+      <h3>Required Indicators (Threshold: {{ rule.queryThreshold }})</h3>
+      <p>{{ rule.requiredIndicators.join(', ') }}</p>
+    </div>
+    <div class="spec-block">
+      <h3>Documentation Required for NO_QUERY</h3>
+      <p>{{ rule.documentationRequired.join(', ') }}</p>
+    </div>
+    <div class="spec-block">
+      <h3>Contradictory Indicators (CDI_MANUAL_REVIEW)</h3>
+      <p>{{ rule.contradictoryIndicators.join(', ') || 'None' }}</p>
+    </div>
+    <div class="spec-block">
+      <h3>Query Template</h3>
+      <p>{{ rule.queryTemplate }}</p>
+    </div>
+  </aside>
+</div>

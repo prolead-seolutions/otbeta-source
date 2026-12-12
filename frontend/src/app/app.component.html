@@ -1,0 +1,111 @@
+<div class="app-shell">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="otbeta-logo.jpg" alt="OTbeta" class="brand-logo">
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>OT Beta</h1>
+            <span class="cycle-pill">FY 2027 ICD-10-CM</span>
+          </div>
+          <p class="subtitle">Clinical Documentation Integrity &amp; AHIMA/ACDIS Query Platform</p>
+        </div>
+      </div>
+
+      <div class="user-controls" *ngIf="session.isAuthenticated()">
+        <div class="user-chip">
+          <span class="user-name">{{ session.actor() }}</span>
+          <select
+            *ngIf="session.isDevSession(); else lockedRoleBadge"
+            id="roleSelect"
+            class="role-select"
+            aria-label="Active RBAC Role"
+            [ngModel]="session.role()"
+            (ngModelChange)="onRoleChange($event)">
+            <option *ngFor="let role of roles" [value]="role">{{ role }}</option>
+          </select>
+          <ng-template #lockedRoleBadge>
+            <span class="role-pill">{{ session.role() }}</span>
+          </ng-template>
+        </div>
+
+        <button
+          *ngIf="!session.isDevSession()"
+          type="button"
+          class="nav-action-btn"
+          (click)="toggle2FAModal()">
+          2FA Security
+        </button>
+        <button type="button" class="nav-action-btn nav-action-logout" (click)="signOut()">
+          Sign Out
+        </button>
+      </div>
+    </div>
+
+    <nav class="subnav" aria-label="Primary navigation" *ngIf="session.isAuthenticated()">
+      <div class="subnav-inner">
+        <a routerLink="/dashboard" routerLinkActive="active-link">Overview</a>
+        <a routerLink="/audits" routerLinkActive="active-link">Audit Workbench</a>
+        <a routerLink="/queries" routerLinkActive="active-link">
+          Query Review
+          <span class="nav-pill" *ngIf="facade.pendingReviewCount() > 0">{{ facade.pendingReviewCount() }}</span>
+        </a>
+        <a routerLink="/provider-inbox" routerLinkActive="active-link">Provider Inbox</a>
+        <a routerLink="/rules" routerLinkActive="active-link">CDI Rules</a>
+        <a routerLink="/guidelines" routerLinkActive="active-link">FY2027 Guidelines</a>
+        <a *ngIf="session.role() === 'ADMIN'" routerLink="/users" routerLinkActive="active-link">Users</a>
+      </div>
+    </nav>
+  </header>
+
+  <section class="banner-region" *ngIf="facade.errorMessage() || facade.statusMessage()">
+    <div class="alert alert-error" *ngIf="facade.errorMessage()">
+      {{ facade.errorMessage() }}
+    </div>
+    <div class="alert alert-status" *ngIf="facade.statusMessage()">
+      {{ facade.statusMessage() }}
+    </div>
+  </section>
+
+  <main class="page-content">
+    <section class="card twofa-panel" *ngIf="twoFactorModalOpen">
+      <div class="twofa-head">
+        <div>
+          <h3>Two-Factor Authentication (TOTP 2FA)</h3>
+          <p class="twofa-sub">Add this secret to Google Authenticator, Authy, or Microsoft Authenticator.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" (click)="toggle2FAModal()">Close</button>
+      </div>
+      <div class="alert alert-error" *ngIf="twoFactorError">{{ twoFactorError }}</div>
+      <div class="alert alert-status" *ngIf="twoFactorMessage">{{ twoFactorMessage }}</div>
+
+      <div class="twofa-actions">
+        <button type="button" class="btn btn-primary" (click)="setup2FA()">Generate 2FA Secret</button>
+      </div>
+
+      <div class="twofa-secret-box" *ngIf="twoFactorSecret">
+        <div><strong>Secret Key:</strong> <code>{{ twoFactorSecret }}</code></div>
+        <div><strong>Authenticator Link:</strong> <a [href]="twoFactorUri">{{ twoFactorUri }}</a></div>
+      </div>
+
+      <div class="twofa-secret-box" *ngIf="twoFactorRecoveryCodes.length > 0">
+        <strong>Single-Use Recovery Backup Codes (store safely — shown once):</strong>
+        <div class="recovery-grid">
+          <code *ngFor="let c of twoFactorRecoveryCodes">{{ c }}</code>
+        </div>
+      </div>
+
+      <div class="twofa-verify">
+        <input
+          type="text"
+          maxlength="6"
+          [(ngModel)]="twoFactorCode"
+          placeholder="Enter 6-digit authenticator code">
+        <button type="button" class="btn btn-accent" (click)="enable2FA()">Enable 2FA</button>
+        <button type="button" class="btn btn-danger" (click)="disable2FA()">Disable 2FA</button>
+      </div>
+    </section>
+
+    <router-outlet></router-outlet>
+  </main>
+</div>

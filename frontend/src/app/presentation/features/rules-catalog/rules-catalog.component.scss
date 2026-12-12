@@ -1,0 +1,119 @@
+.rules-layout {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .rules-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rules-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.rules-header h2,
+aside h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.subtext {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.rules-header select {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.rules-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.rules-table th,
+.rules-table td {
+  text-align: left;
+  padding: 0.65rem 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+}
+
+.rules-table th {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.rule-name {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.cell-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.spec-block {
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.75rem;
+  margin-top: 0.7rem;
+}
+
+.spec-block h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.84rem;
+  color: var(--brand-primary);
+}
+
+.spec-block p {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.rules-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.create-rule-card {
+  background-color: #f6f9fd;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 1rem 1.15rem;
+  margin-bottom: 1.1rem;
+}
+
+.create-rule-card h3 {
+  margin: 0 0 0.85rem;
+  font-size: 0.96rem;
+  color: var(--brand-primary);
+}
+
+.create-rule-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.85rem;
+}
