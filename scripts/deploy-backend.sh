@@ -193,6 +193,11 @@ EOF
 
 systemctl daemon-reload
 systemctl enable "${APP_NAME}.target"
+for ((i=1; i<=NUM_INSTANCES; i++)); do
+    PORT=$((BASE_PORT + i))
+    systemctl enable "${APP_NAME}@${PORT}.service"
+    systemctl restart "${APP_NAME}@${PORT}.service"
+done
 systemctl restart "${APP_NAME}.target"
 echo -e "${GREEN}✓ Started ${NUM_INSTANCES} backend worker(s)${NC}"
 
@@ -207,13 +212,13 @@ if [ "$SETUP_SSL" = "y" ] || [ "$SETUP_SSL" = "Y" ]; then
     mkdir -p "/etc/nginx/ssl/$API_DOMAIN"
     if [ ! -f "/etc/nginx/ssl/$API_DOMAIN/cert.pem" ]; then
         echo -e "${CYAN}Paste your Cloudflare Origin Certificate for $API_DOMAIN, then press Ctrl+D on a new line:${NC}"
-        cat > "/etc/nginx/ssl/$API_DOMAIN/cert.pem"
+        cat </dev/tty > "/etc/nginx/ssl/$API_DOMAIN/cert.pem"
     else
         echo -e "${GREEN}✓ Existing certificate found at /etc/nginx/ssl/$API_DOMAIN/cert.pem${NC}"
     fi
     if [ ! -f "/etc/nginx/ssl/$API_DOMAIN/key.pem" ]; then
         echo -e "${CYAN}Paste your Cloudflare Origin Private Key for $API_DOMAIN, then press Ctrl+D on a new line:${NC}"
-        cat > "/etc/nginx/ssl/$API_DOMAIN/key.pem"
+        cat </dev/tty > "/etc/nginx/ssl/$API_DOMAIN/key.pem"
     else
         echo -e "${GREEN}✓ Existing private key found at /etc/nginx/ssl/$API_DOMAIN/key.pem${NC}"
     fi
@@ -283,20 +288,29 @@ ln -sf /etc/nginx/sites-available/$APP_NAME /etc/nginx/sites-enabled/$APP_NAME
 nginx -t && systemctl reload nginx
 
 FIRST_PORT=$((BASE_PORT + 1))
-sleep 2
-if curl -sf "http://127.0.0.1:${FIRST_PORT}/api/v1/health" | grep -q '"status":"ok"'; then
+HEALTH_OK=0
+for _ in $(seq 1 15); do
+    if curl -sf "http://127.0.0.1:${FIRST_PORT}/api/v1/health" | grep -q '"status":"ok"'; then
+        HEALTH_OK=1
+        break
+    fi
+    sleep 1
+done
+
+if [ "$HEALTH_OK" -eq 1 ]; then
     echo -e "${GREEN}✓ Backend health check passed on port ${FIRST_PORT}${NC}"
 else
-    echo -e "${YELLOW}! Health check pending — inspect logs via: journalctl -u '${APP_NAME}@*' -n 50${NC}"
+    echo -e "${YELLOW}! Health check pending on port ${FIRST_PORT} — recent logs:${NC}"
+    journalctl -u "${APP_NAME}@${FIRST_PORT}" -n 20 --no-pager || true
 fi
 
-read -p "Do you want to create an initial ADMIN superuser now? (y/n) [default: n]: " CREATE_SUPERUSER
+read -p "Do you want to create an initial ADMIN superuser now? (y/n) [default: n]: " CREATE_SUPERUSER </dev/tty || true
 CREATE_SUPERUSER=${CREATE_SUPERUSER:-n}
 if [ "$CREATE_SUPERUSER" = "y" ] || [ "$CREATE_SUPERUSER" = "Y" ]; then
-    sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && ./cdi-createsuperuser"
+    sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && ./cdi-createsuperuser" </dev/tty
 fi
 
-read -p "Configure daily automated PostgreSQL backups at 02:00 UTC (30-day retention)? (y/n) [default: y]: " SETUP_BACKUPS
+read -p "Configure daily automated PostgreSQL backups at 02:00 UTC (30-day retention)? (y/n) [default: y]: " SETUP_BACKUPS </dev/tty || true
 SETUP_BACKUPS=${SETUP_BACKUPS:-y}
 if [ "$SETUP_BACKUPS" = "y" ] || [ "$SETUP_BACKUPS" = "Y" ]; then
     BACKUP_DIR="/opt/otbeta/backups/postgres"

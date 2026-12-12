@@ -103,13 +103,13 @@ if [ "$SETUP_SSL" = "y" ] || [ "$SETUP_SSL" = "Y" ]; then
     mkdir -p "/etc/nginx/ssl/$MAIN_DOMAIN"
     if [ ! -f "/etc/nginx/ssl/$MAIN_DOMAIN/cert.pem" ]; then
         echo -e "${CYAN}Paste your Cloudflare Origin Certificate for $MAIN_DOMAIN, then press Ctrl+D on a new line:${NC}"
-        cat > "/etc/nginx/ssl/$MAIN_DOMAIN/cert.pem"
+        cat </dev/tty > "/etc/nginx/ssl/$MAIN_DOMAIN/cert.pem"
     else
         echo -e "${GREEN}✓ Existing certificate found at /etc/nginx/ssl/$MAIN_DOMAIN/cert.pem${NC}"
     fi
     if [ ! -f "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem" ]; then
         echo -e "${CYAN}Paste your Cloudflare Origin Private Key for $MAIN_DOMAIN, then press Ctrl+D on a new line:${NC}"
-        cat > "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem"
+        cat </dev/tty > "/etc/nginx/ssl/$MAIN_DOMAIN/key.pem"
     else
         echo -e "${GREEN}✓ Existing private key found at /etc/nginx/ssl/$MAIN_DOMAIN/key.pem${NC}"
     fi
