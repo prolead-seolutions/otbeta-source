@@ -13,7 +13,7 @@ APP_DIR="/opt/otbeta/backend"
 SERVICE_USER="otbeta"
 GROUP="www-data"
 DEFAULT_INSTANCES=3
-BASE_PORT=8080 # Instances run on 8081, 8082, ...
+BASE_PORT=6250 # Instances run on 6251, 6252, ...
 DEFAULT_API_DOMAIN="api.otbeta.com"
 
 DB_NAME="cdi_platform"
@@ -262,6 +262,12 @@ BACKUP_FILE="${BACKUP_DIR}/${DB_NAME}_\${DATE}.sql.gz"
 sudo -u postgres pg_dump "${DB_NAME}" | gzip > "\${BACKUP_FILE}"
 chmod 600 "\${BACKUP_FILE}"
 find "${BACKUP_DIR}" -name "*.sql.gz" -type f -mtime +30 -delete
+if [ -f "${APP_DIR}/.env" ]; then
+    RCLONE_REMOTE=\$(grep -E "^CDI_BACKUP_RCLONE_REMOTE=" "${APP_DIR}/.env" | cut -d= -f2- | tr -d '"'\'' ')
+    if [ -n "\${RCLONE_REMOTE}" ] && command -v rclone &>/dev/null; then
+        rclone copy "\${BACKUP_FILE}" "\${RCLONE_REMOTE}" || true
+    fi
+fi
 BACKUP_EOF
     chmod 700 "$APP_DIR/backup_postgres.sh"
     (crontab -l 2>/dev/null | grep -v "backup_postgres.sh"; echo "0 2 * * * $APP_DIR/backup_postgres.sh >> $APP_DIR/logs/backup.log 2>&1") | crontab -

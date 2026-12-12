@@ -703,6 +703,37 @@ func (h *Handler) AdminResetUser2FA(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "totpEnabled": false})
 }
 
+func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	u, err := h.findAuthenticatedUser(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.NewPassword) < 8 {
+		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: "newPassword must be at least 8 characters"})
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.CurrentPassword)); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "current password is incorrect"})
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := h.users.UpdatePasswordHash(r.Context(), u.ID, string(hash)); err != nil {
+		writeError(w, err)
+		return
+	}
+	h.recordAuthEvent(r, u.FullName, u.Role, "PASSWORD_CHANGED", http.StatusOK)
+	writeJSON(w, http.StatusOK, map[string]any{"passwordChanged": true})
+}
+
 func (h *Handler) recordAuthEvent(r *http.Request, actor, role, eventType string, status int) {
 	if h.phiLogs == nil {
 		return

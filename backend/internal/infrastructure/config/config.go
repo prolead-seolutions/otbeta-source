@@ -27,7 +27,7 @@ type Config struct {
 func Load() Config {
 	loadDotEnv(".env")
 	return Config{
-		Port:           getEnv("CDI_PORT", "8080"),
+		Port:           getEnv("CDI_PORT", "6250"),
 		DBDriver:       getEnv("CDI_DB_DRIVER", "sqlite"),
 		DBDSN:          getEnv("CDI_DB_DSN", "cdi_platform.db"),
 		AllowedOrigins: getEnv("CDI_CORS_ORIGINS", "http://localhost:4200"),

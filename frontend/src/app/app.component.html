@@ -34,7 +34,7 @@
           type="button"
           class="nav-action-btn"
           (click)="toggle2FAModal()">
-          2FA Security
+          Account Security
         </button>
         <button type="button" class="nav-action-btn nav-action-logout" (click)="signOut()">
           Sign Out
@@ -103,6 +103,14 @@
           placeholder="Enter 6-digit authenticator code">
         <button type="button" class="btn btn-accent" (click)="enable2FA()">Enable 2FA</button>
         <button type="button" class="btn btn-danger" (click)="disable2FA()">Disable 2FA</button>
+      </div>
+
+      <hr class="security-divider">
+      <h4>Change Password</h4>
+      <div class="twofa-verify">
+        <input type="password" [(ngModel)]="currentPassword" placeholder="Current password">
+        <input type="password" [(ngModel)]="newPassword" placeholder="New password (min 8 chars)">
+        <button type="button" class="btn btn-primary" (click)="changePassword()">Update Password</button>
       </div>
     </section>
 

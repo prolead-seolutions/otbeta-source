@@ -290,3 +290,14 @@
   text-align: center;
   font-weight: 600;
 }
+
+.security-divider {
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  margin: 0.35rem 0;
+}
+
+.twofa-panel h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}

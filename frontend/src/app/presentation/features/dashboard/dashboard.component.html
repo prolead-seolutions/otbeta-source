@@ -23,6 +23,18 @@
       <strong class="kpi-value">{{ facade.rules().length }}</strong>
       <span class="kpi-note">Version-controlled CMS/AHIMA catalog</span>
     </article>
+
+    <article class="card kpi-card">
+      <span class="kpi-label">Provider Response Rate</span>
+      <strong class="kpi-value">{{ responseRatePct() }}%</strong>
+      <span class="kpi-note">Answered vs. issued physician queries</span>
+    </article>
+
+    <article class="card kpi-card">
+      <span class="kpi-label">Avg Query Turnaround</span>
+      <strong class="kpi-value">{{ avgTurnaroundHours() }}</strong>
+      <span class="kpi-note">Time from query creation to response</span>
+    </article>
   </section>
 
   <section class="two-col-grid">

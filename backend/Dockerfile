@@ -16,5 +16,5 @@ RUN apk add --no-cache ca-certificates sqlite-libs wget tesseract-ocr poppler-ut
 
 COPY --from=builder /cdi-api /app/cdi-api
 
-EXPOSE 8080
+EXPOSE 6250
 CMD ["/app/cdi-api"]

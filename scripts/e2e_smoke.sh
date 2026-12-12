@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${CDI_API_URL:-http://localhost:8080/api/v1}"
+BASE_URL="${CDI_API_URL:-http://localhost:6250/api/v1}"
 
 echo "1. Checking /health..."
 curl -sf "${BASE_URL}/health" | grep -q '"status":"ok"'

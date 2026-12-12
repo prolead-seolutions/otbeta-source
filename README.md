@@ -20,7 +20,7 @@ go mod tidy
 go test ./...
 go run ./cmd/api
 ```
-Defaults to SQLite (`cdi_platform.db`) on `:8080`. Override with `CDI_DB_DRIVER=postgres` and `CDI_DB_DSN="..."` for PostgreSQL.
+Defaults to SQLite (`cdi_platform.db`) on `:6250`. Override with `CDI_DB_DRIVER=postgres` and `CDI_DB_DSN="..."` for PostgreSQL.
 
 ### 2. Start Angular Frontend
 ```bash

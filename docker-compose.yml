@@ -20,7 +20,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      CDI_PORT: "8080"
+      CDI_PORT: "6250"
       CDI_DB_DRIVER: postgres
       CDI_DB_DSN: postgres://cdi:cdi_dev_password@postgres:5432/cdi_platform?sslmode=disable
       CDI_CORS_ORIGINS: http://localhost:4200,http://localhost:80,http://localhost
@@ -28,9 +28,9 @@ services:
       CDI_JWT_SECRET: otbeta-dev-cdi-jwt-secret-change-in-prod
       CDI_AI_PROVIDER: offline
     ports:
-      - "8080:8080"
+      - "6250:6250"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/v1/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:6250/api/v1/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

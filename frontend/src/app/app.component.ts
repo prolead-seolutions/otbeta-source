@@ -29,6 +29,8 @@ export class AppComponent implements OnInit {
   twoFactorMessage = '';
   twoFactorError = '';
   twoFactorRecoveryCodes: string[] = [];
+  currentPassword = '';
+  newPassword = '';
 
   ngOnInit(): void {
     if (this.session.isAuthenticated()) {
@@ -112,6 +114,30 @@ export class AppComponent implements OnInit {
         },
         error: (err) => {
           this.twoFactorError = err?.error?.error ?? 'Invalid 2FA verification code.';
+        }
+      });
+  }
+
+  changePassword(): void {
+    this.twoFactorError = '';
+    this.twoFactorMessage = '';
+    if (!this.currentPassword || this.newPassword.length < 8) {
+      this.twoFactorError = 'Current password and a new password (>= 8 chars) are required.';
+      return;
+    }
+    this.http
+      .post(`${environment.apiBaseUrl}/auth/change-password`, {
+        currentPassword: this.currentPassword,
+        newPassword: this.newPassword
+      })
+      .subscribe({
+        next: () => {
+          this.twoFactorMessage = 'Password updated successfully.';
+          this.currentPassword = '';
+          this.newPassword = '';
+        },
+        error: (err) => {
+          this.twoFactorError = err?.error?.error ?? 'Failed to update password.';
         }
       });
   }

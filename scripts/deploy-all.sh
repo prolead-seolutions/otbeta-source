@@ -69,6 +69,6 @@ echo -e "  • Cluster Status:   ${CYAN}sudo systemctl status otbeta-backend.tar
 echo -e "  • Cluster Restart:  ${CYAN}sudo systemctl restart otbeta-backend.target${NC}"
 echo -e "  • Real-time Logs:   ${CYAN}sudo journalctl -u 'otbeta-backend@*' -f${NC}"
 echo -e "  • Nginx Status:     ${CYAN}sudo systemctl status nginx${NC}"
-echo -e "  • Health Check:     ${CYAN}curl -s http://127.0.0.1:8081/api/v1/health${NC}"
+echo -e "  • Health Check:     ${CYAN}curl -s http://127.0.0.1:6251/api/v1/health${NC}"
 echo -e "  • Create Superuser: ${CYAN}sudo -u otbeta bash -c 'cd /opt/otbeta/backend && ./cdi-createsuperuser'${NC}"
 echo -e "${GREEN}================================================================${NC}"

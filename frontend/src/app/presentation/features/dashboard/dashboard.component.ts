@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { CdiWorkbenchFacade } from '../../../core/application/facades/cdi-workbench.facade';
 import { CDIAudit } from '../../../core/domain/audit.model';
@@ -28,6 +28,31 @@ export class DashboardComponent {
     '10. Nonleading Query Draft + Evidence Provenance',
     '11. Compliance Firewall -> Human CDI Review'
   ];
+
+  readonly responseRatePct = computed(() => {
+    const issued = this.facade
+      .queries()
+      .filter((q) => q.status === 'sent_to_provider' || q.status === 'answered');
+    if (issued.length === 0) {
+      return 0;
+    }
+    const answered = issued.filter((q) => q.status === 'answered').length;
+    return Math.round((answered / issued.length) * 100);
+  });
+
+  readonly avgTurnaroundHours = computed(() => {
+    const answered = this.facade
+      .queries()
+      .filter((q) => q.status === 'answered' && q.providerResponseAt && q.createdAt);
+    if (answered.length === 0) {
+      return '—';
+    }
+    const totalHours = answered.reduce((sum, q) => {
+      const ms = new Date(q.providerResponseAt!).getTime() - new Date(q.createdAt!).getTime();
+      return sum + Math.max(0, ms / 3600000);
+    }, 0);
+    return `${(totalHours / answered.length).toFixed(1)} hrs`;
+  });
 
   openAudit(audit: CDIAudit): void {
     this.facade.selectAudit(audit);
