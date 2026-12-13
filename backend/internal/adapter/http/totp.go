@@ -35,9 +35,9 @@ func BuildOTPAuthURI(issuer, account, secret string) string {
 		label, url.QueryEscape(secret), url.QueryEscape(issuer))
 }
 
-// VerifyTOTPCode validates a 6-digit RFC 6238 TOTP code with +/- 1 step (30s) clock skew tolerance.
+// VerifyTOTPCode validates a 6-digit RFC 6238 TOTP code with +/- 2 step (60s) clock skew tolerance.
 func VerifyTOTPCode(secret, code string, now time.Time) bool {
-	cleanedCode := strings.TrimSpace(code)
+	cleanedCode := strings.ReplaceAll(strings.TrimSpace(code), " ", "")
 	if len(cleanedCode) != 6 {
 		return false
 	}
@@ -48,7 +48,7 @@ func VerifyTOTPCode(secret, code string, now time.Time) bool {
 	}
 
 	step := now.Unix() / 30
-	for offset := int64(-1); offset <= 1; offset++ {
+	for offset := int64(-2); offset <= 2; offset++ {
 		expected := computeTOTP(key, uint64(step+offset))
 		if subtle.ConstantTimeCompare([]byte(cleanedCode), []byte(expected)) == 1 {
 			return true

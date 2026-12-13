@@ -64,6 +64,25 @@ func (r *GormAuditRepository) List(ctx context.Context) ([]domain.CDIAudit, erro
 	return out, nil
 }
 
+func (r *GormAuditRepository) ListByOwner(ctx context.Context, ownerUserID string) ([]domain.CDIAudit, error) {
+	var models []AuditModel
+	if err := r.db.WithContext(ctx).
+		Where("owner_user_id = ?", ownerUserID).
+		Order("updated_at desc").
+		Find(&models).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.CDIAudit, 0, len(models))
+	for i := range models {
+		d, err := auditToDomain(&models[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *d)
+	}
+	return out, nil
+}
+
 func (r *GormAuditRepository) Delete(ctx context.Context, id string) error {
 	res := r.db.WithContext(ctx).Delete(&AuditModel{}, "id = ?", id)
 	if res.Error != nil {
@@ -183,6 +202,29 @@ func (r *GormQueryRepository) ListByAuditID(ctx context.Context, auditID string)
 func (r *GormQueryRepository) ListAll(ctx context.Context, status string) ([]domain.PhysicianQuery, error) {
 	var models []PhysicianQueryModel
 	q := r.db.WithContext(ctx).Order("created_at desc")
+	if strings.TrimSpace(status) != "" {
+		q = q.Where("status = ?", status)
+	}
+	if err := q.Find(&models).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.PhysicianQuery, 0, len(models))
+	for i := range models {
+		d, err := queryToDomain(&models[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *d)
+	}
+	return out, nil
+}
+
+func (r *GormQueryRepository) ListByOwner(ctx context.Context, ownerUserID, auditID, status string) ([]domain.PhysicianQuery, error) {
+	var models []PhysicianQueryModel
+	q := r.db.WithContext(ctx).Where("owner_user_id = ?", ownerUserID).Order("created_at desc")
+	if strings.TrimSpace(auditID) != "" {
+		q = q.Where("audit_id = ?", auditID)
+	}
 	if strings.TrimSpace(status) != "" {
 		q = q.Where("status = ?", status)
 	}
@@ -340,6 +382,25 @@ func (r *GormPHIAccessRepository) ListRecent(ctx context.Context, limit int) ([]
 	if err := r.db.WithContext(ctx).Order("accessed_at desc").Limit(limit).Find(&models).Error; err != nil {
 		return nil, err
 	}
+	return mapPHIAccessModels(models), nil
+}
+
+func (r *GormPHIAccessRepository) ListRecentByActor(ctx context.Context, actor string, limit int) ([]domain.PHIAccessLog, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var models []PHIAccessLogModel
+	if err := r.db.WithContext(ctx).
+		Where("LOWER(TRIM(actor)) = LOWER(TRIM(?))", actor).
+		Order("accessed_at desc").
+		Limit(limit).
+		Find(&models).Error; err != nil {
+		return nil, err
+	}
+	return mapPHIAccessModels(models), nil
+}
+
+func mapPHIAccessModels(models []PHIAccessLogModel) []domain.PHIAccessLog {
 	out := make([]domain.PHIAccessLog, 0, len(models))
 	for i := range models {
 		m := &models[i]
@@ -355,7 +416,7 @@ func (r *GormPHIAccessRepository) ListRecent(ctx context.Context, limit int) ([]
 			AccessedAt:   m.AccessedAt,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // GormUserRepository implements usecase.UserRepository using GORM.

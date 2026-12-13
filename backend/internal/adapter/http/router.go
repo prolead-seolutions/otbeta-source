@@ -30,6 +30,7 @@ func NewRouter(h *Handler, allowedOrigins string) http.Handler {
 	})
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
 	mux.HandleFunc("POST /api/v1/auth/logout", h.Logout)
+	mux.HandleFunc("GET /api/v1/auth/me", RequireRoles(h.AuthMe, "CDI_SPECIALIST", "AUDITOR", "CODING_LEAD", "PROVIDER", "ADMIN"))
 	mux.HandleFunc("POST /api/v1/auth/change-password", RequireRoles(h.ChangePassword, "CDI_SPECIALIST", "AUDITOR", "CODING_LEAD", "PROVIDER", "ADMIN"))
 	mux.HandleFunc("POST /api/v1/auth/dev-token", h.IssueDevToken)
 	mux.HandleFunc("POST /api/v1/auth/2fa/setup", RequireRoles(h.Setup2FA, "CDI_SPECIALIST", "AUDITOR", "CODING_LEAD", "PROVIDER", "ADMIN"))

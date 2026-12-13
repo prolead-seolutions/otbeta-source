@@ -5,6 +5,7 @@ import "time"
 // AuditModel stores a CDIAudit aggregate in GORM with indexed lookup keys and JSON payloads.
 type AuditModel struct {
 	ID                     string `gorm:"primaryKey;size:64"`
+	OwnerUserID            string `gorm:"index;size:64"`
 	PatientMRN             string `gorm:"index;size:64"`
 	EncounterID            string `gorm:"index;size:64"`
 	Status                 string `gorm:"index;size:32"`
@@ -64,6 +65,7 @@ func (RuleModel) TableName() string { return "cdi_rules" }
 // PhysicianQueryModel stores generated or manual CDI physician queries in GORM.
 type PhysicianQueryModel struct {
 	ID                       string     `gorm:"primaryKey;size:64"`
+	OwnerUserID              string     `gorm:"index;size:64"`
 	AuditID                  string     `gorm:"index;size:64"`
 	RuleID                   string     `gorm:"index;size:80"`
 	ClinicalFamily           string     `gorm:"index;size:80"`

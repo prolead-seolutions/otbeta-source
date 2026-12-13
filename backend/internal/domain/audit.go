@@ -41,9 +41,10 @@ type PatientDemographics struct {
 
 // AuditInformation models Section 2: Audit Information.
 type AuditInformation struct {
-	ReviewDate string      `json:"reviewDate"`
-	Auditor    string      `json:"auditor"`
-	Status     AuditStatus `json:"status"`
+	ReviewDate   string      `json:"reviewDate"`
+	Auditor      string      `json:"auditor"`
+	Status       AuditStatus `json:"status"`
+	AuditorNotes string      `json:"auditorNotes,omitempty"`
 }
 
 // EmergencyDepartmentSection models Section 3: Emergency Department.
@@ -169,8 +170,9 @@ type CodingAndDRGAuditSection struct {
 
 // CDIAudit is the root aggregate representing a complete encounter CDI Documentation Audit.
 type CDIAudit struct {
-	ID                   string                               `json:"id"`
-	Demographics         PatientDemographics                  `json:"demographics"`
+	ID                    string                               `json:"id"`
+	OwnerUserID           string                               `json:"ownerUserId,omitempty"`
+	Demographics          PatientDemographics                  `json:"demographics"`
 	AuditInfo            AuditInformation                     `json:"auditInfo"`
 	EmergencyDepartment  EmergencyDepartmentSection           `json:"emergencyDepartment"`
 	HistoryAndPhysical   HistoryAndPhysicalSection            `json:"historyAndPhysical"`

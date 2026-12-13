@@ -170,74 +170,43 @@ func buildDocxDocumentXML(r *domain.CDIAuditReport) string {
 	}, sumCols, false)
 	b.WriteString(`</w:tbl>`)
 
-	addSectionHeader("1. EXECUTIVE CDI SUMMARY")
-	addPara(stripMarkdown(r.ExecutiveSummary), false, 21, "132238", 100)
+	addLabeledPara := func(label, value string, spacingAfter int) {
+		b.WriteString(`<w:p><w:pPr><w:spacing w:after="` + fmt.Sprintf("%d", spacingAfter) + `"/></w:pPr>`)
+		b.WriteString(`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:b/><w:sz w:val="21"/><w:szCs w:val="21"/><w:color w:val="132238"/></w:rPr><w:t xml:space="preserve">`)
+		b.WriteString(xmlEsc(label + ": "))
+		b.WriteString(`</w:t></w:r>`)
+		b.WriteString(`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:color w:val="132238"/></w:rPr><w:t xml:space="preserve">`)
+		b.WriteString(xmlEsc(value))
+		b.WriteString(`</w:t></w:r></w:p>`)
+	}
 
-	addSectionHeader("2. CLINICAL COURSE & QUANTITATIVE BIOMARKERS")
-	addPara(stripMarkdown(r.ClinicalTimelineNarrative), false, 21, "132238", 100)
+	addSectionHeader("Clinical Indicators")
+	addPara("The following clinical findings are documented in the patient's medical record:", false, 21, "132238", 100)
+	ci := r.ClinicalIndicators
+	addLabeledPara("History and Physical", nonEmpty(ci.HistoryAndPhysical, "Not documented in medical record."), 70)
+	addLabeledPara("Physician Progress Notes", nonEmpty(ci.PhysicianProgressNotes, "Not documented in medical record."), 70)
+	addLabeledPara("Laboratory Findings", nonEmpty(ci.LaboratoryFindings, "Not documented in medical record."), 70)
+	addLabeledPara("Vital Signs", nonEmpty(ci.VitalSigns, "Not documented in medical record."), 70)
+	addLabeledPara("Diagnostic Studies", nonEmpty(ci.DiagnosticStudies, "Not documented in medical record."), 70)
+	addLabeledPara("Physical Examination", nonEmpty(ci.PhysicalExamination, "Not documented in medical record."), 70)
+	addLabeledPara("Treatment and Interventions", nonEmpty(ci.TreatmentAndInterventions, "Not documented in medical record."), 70)
+	addLabeledPara("Additional Clinical Findings", nonEmpty(ci.AdditionalClinicalFindings, "Not documented in medical record."), 120)
 
-	addSectionHeader("3. CDI DOCUMENTATION OPPORTUNITIES & RULE EVALUATION")
-	if len(r.IdentifiedGaps) == 0 {
-		addPara("No CDI documentation gaps triggered for this encounter.", false, 21, "132238", 100)
+	addSectionHeader("Documentation Clarification")
+	if len(r.DocumentationClarifications) == 0 {
+		addPara("No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter.", false, 21, "132238", 100)
 	} else {
-		gapCols := []int{2200, 1500, 3660, 2000}
-		addTableStart(gapCols)
-		addTableRow([]string{"Clinical Rule", "Outcome", "Documentation Gap", "FY 2027 Reference"}, gapCols, true)
-		for _, g := range r.IdentifiedGaps {
-			addTableRow([]string{
-				fmt.Sprintf("%s (%s)", g.RuleName, g.RuleID),
-				humanizeOutcome(g.Outcome),
-				cleanGapText(g.RuleName, g.DocumentationGap),
-				cleanGuidelineRef(g.GuidelineSource),
-			}, gapCols, false)
+		for _, c := range r.DocumentationClarifications {
+			addPara(cleanGuidelineRef(stripMarkdown(c)), false, 21, "132238", 80)
 		}
-		b.WriteString(`</w:tbl>`)
 	}
 
-	addSectionHeader("4. PHYSICIAN QUERY GOVERNANCE & COMPLIANCE LOG")
-	if len(r.QueryGovernanceSummary) == 0 {
-		addPara("No physician queries have been issued for this encounter.", false, 21, "132238", 100)
+	addSectionHeader("Physician Query")
+	if len(r.PhysicianQueryStatements) == 0 {
+		addPara("Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter.", false, 21, "132238", 100)
 	} else {
-		qCols := []int{1600, 1400, 1200, 3260, 1900}
-		addTableStart(qCols)
-		addTableRow([]string{"Query / Rule", "Status", "Firewall", "Clinical Issue", "Provider Response"}, qCols, true)
-		for _, q := range r.QueryGovernanceSummary {
-			addTableRow([]string{
-				fmt.Sprintf("%s\n(%s)", q.QueryID, q.RuleID),
-				humanizeStatus(string(q.Status)),
-				string(q.FirewallDecision),
-				cleanGapText("", q.Issue),
-				nonEmpty(q.ProviderResponse, "Awaiting response"),
-			}, qCols, false)
-		}
-		b.WriteString(`</w:tbl>`)
-	}
-
-	addSectionHeader("5. ICD-10-CM CODING, SEQUENCING & POA AUDIT (SECTION 14)")
-	statusText := "VALIDATED — No FY 2027 sequencing, linkage, or POA errors detected."
-	if !r.CodingValidation.Valid || len(r.CodingValidation.Issues) > 0 {
-		statusText = fmt.Sprintf("REVIEW REQUIRED — %d coding/POA finding(s) identified:", len(r.CodingValidation.Issues))
-	}
-	addPara(statusText, true, 21, "132238", 80)
-
-	if len(r.SecondaryICD10AndPOA) > 0 {
-		poaCols := []int{1600, 5960, 1800}
-		addTableStart(poaCols)
-		addTableRow([]string{"ICD-10-CM", "Diagnosis Description", "POA Indicator"}, poaCols, true)
-		for _, dx := range r.SecondaryICD10AndPOA {
-			addTableRow([]string{dx.Code, nonEmpty(dx.Description, "-"), string(dx.POA)}, poaCols, false)
-		}
-		b.WriteString(`</w:tbl>`)
-		addPara("", false, 12, "", 60)
-	}
-	for _, iss := range r.CodingValidation.Issues {
-		addPara(fmt.Sprintf("• [%s] %s (%s): %s", strings.ToUpper(string(iss.Severity)), iss.Code, cleanGuidelineRef(iss.GuidelineSection), iss.Message), false, 20, "132238", 60)
-	}
-
-	addSectionHeader("6. CDI ACTION PLAN & RECOMMENDATIONS")
-	for _, line := range strings.Split(cleanGuidelineRef(stripMarkdown(r.RecommendationsNarrative)), "\n") {
-		if strings.TrimSpace(line) != "" {
-			addPara(line, false, 21, "132238", 60)
+		for _, q := range r.PhysicianQueryStatements {
+			addPara(cleanGuidelineRef(stripMarkdown(q)), false, 21, "132238", 80)
 		}
 	}
 
@@ -303,55 +272,43 @@ func RenderAuditReportPDF(report *domain.CDIAuditReport) ([]byte, error) {
 		ops = append(ops, pdfOp{kind: "section", text: title, bold: true, size: 10})
 	}
 
-	addSection("1. EXECUTIVE CDI SUMMARY")
-	addPara(stripMarkdown(report.ExecutiveSummary), false, false, 10, 0, 88, 6)
+	addSection("Clinical Indicators")
+	addPara("The following clinical findings are documented in the patient's medical record:", false, false, 10, 0, 88, 6)
+	ci := report.ClinicalIndicators
+	indicatorRows := [][2]string{
+		{"History and Physical", ci.HistoryAndPhysical},
+		{"Physician Progress Notes", ci.PhysicianProgressNotes},
+		{"Laboratory Findings", ci.LaboratoryFindings},
+		{"Vital Signs", ci.VitalSigns},
+		{"Diagnostic Studies", ci.DiagnosticStudies},
+		{"Physical Examination", ci.PhysicalExamination},
+		{"Treatment and Interventions", ci.TreatmentAndInterventions},
+		{"Additional Clinical Findings", ci.AdditionalClinicalFindings},
+	}
+	for _, row := range indicatorRows {
+		val := nonEmpty(row[1], "Not documented in medical record.")
+		addPara(fmt.Sprintf("%s: %s", row[0], val), false, false, 9, 0, 92, 4)
+	}
+	ops = append(ops, pdfOp{kind: "spacer", gap: 4})
 
-	addSection("2. CLINICAL COURSE & QUANTITATIVE BIOMARKERS")
-	addPara(stripMarkdown(report.ClinicalTimelineNarrative), false, false, 10, 0, 88, 6)
-
-	addSection("3. CDI DOCUMENTATION OPPORTUNITIES & RULE EVALUATION")
-	if len(report.IdentifiedGaps) == 0 {
-		addPara("No CDI documentation gaps triggered for this encounter.", false, false, 10, 0, 88, 6)
+	addSection("Documentation Clarification")
+	if len(report.DocumentationClarifications) == 0 {
+		addPara("No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter.", false, false, 10, 0, 88, 6)
 	} else {
-		for _, g := range report.IdentifiedGaps {
-			addPara(fmt.Sprintf("%s (%s)  -  %s", g.RuleName, g.RuleID, humanizeOutcome(g.Outcome)), true, false, 10, 0, 84, 0)
-			addPara(cleanGapText(g.RuleName, g.DocumentationGap), false, false, 9, 10, 88, 0)
-			addPara("Guideline: "+cleanGuidelineRef(g.GuidelineSource), false, true, 8, 10, 92, 6)
+		for _, c := range report.DocumentationClarifications {
+			addPara(cleanGuidelineRef(stripMarkdown(c)), false, false, 9, 0, 92, 5)
 		}
 	}
+	ops = append(ops, pdfOp{kind: "spacer", gap: 4})
 
-	addSection("4. PHYSICIAN QUERY GOVERNANCE & COMPLIANCE LOG")
-	if len(report.QueryGovernanceSummary) == 0 {
-		addPara("No physician queries issued for this encounter.", false, false, 10, 0, 88, 6)
+	addSection("Physician Query")
+	if len(report.PhysicianQueryStatements) == 0 {
+		addPara("Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter.", false, false, 10, 0, 88, 6)
 	} else {
-		for _, q := range report.QueryGovernanceSummary {
-			addPara(fmt.Sprintf("%s (%s)  |  %s  |  Firewall: %s", q.QueryID, q.RuleID, humanizeStatus(string(q.Status)), q.FirewallDecision), true, false, 10, 0, 84, 0)
-			addPara(cleanGapText("", q.Issue), false, false, 9, 10, 88, 0)
-			if strings.TrimSpace(q.ProviderResponse) != "" {
-				addPara("Provider Response: "+q.ProviderResponse, false, false, 9, 10, 88, 0)
-			}
-			ops = append(ops, pdfOp{kind: "spacer", gap: 6})
+		for _, q := range report.PhysicianQueryStatements {
+			addPara(cleanGuidelineRef(stripMarkdown(q)), false, false, 9, 0, 92, 5)
 		}
 	}
-
-	addSection("5. ICD-10-CM CODING, SEQUENCING & POA AUDIT (SECTION 14)")
-	if report.CodingValidation.Valid && len(report.CodingValidation.Issues) == 0 {
-		addPara("VALIDATED: No FY 2027 sequencing, linkage, or POA errors detected.", true, false, 10, 0, 88, 4)
-	} else {
-		addPara(fmt.Sprintf("REVIEW REQUIRED: %d coding/POA finding(s) identified.", len(report.CodingValidation.Issues)), true, false, 10, 0, 88, 4)
-	}
-	if len(report.SecondaryICD10AndPOA) > 0 {
-		for _, dx := range report.SecondaryICD10AndPOA {
-			addPara(fmt.Sprintf("%-8s  |  POA: %-2s  |  %s", dx.Code, dx.POA, nonEmpty(dx.Description, "-")), false, false, 9, 10, 88, 1)
-		}
-		ops = append(ops, pdfOp{kind: "spacer", gap: 4})
-	}
-	for _, iss := range report.CodingValidation.Issues {
-		addPara(fmt.Sprintf("[%s] %s (%s): %s", strings.ToUpper(string(iss.Severity)), iss.Code, cleanGuidelineRef(iss.GuidelineSection), iss.Message), false, false, 9, 10, 88, 4)
-	}
-
-	addSection("6. CDI ACTION PLAN & RECOMMENDATIONS")
-	addPara(cleanGuidelineRef(stripMarkdown(report.RecommendationsNarrative)), false, false, 9, 0, 90, 4)
 
 	type pageBuf struct {
 		stream string

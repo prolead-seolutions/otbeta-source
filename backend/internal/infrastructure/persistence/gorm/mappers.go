@@ -83,6 +83,7 @@ func auditToModel(a *domain.CDIAudit) (*AuditModel, error) {
 
 	return &AuditModel{
 		ID:                     a.ID,
+		OwnerUserID:            a.OwnerUserID,
 		PatientMRN:             a.Demographics.PatientMRN,
 		EncounterID:            a.Demographics.EncounterID,
 		Status:                 string(a.AuditInfo.Status),
@@ -165,6 +166,7 @@ func auditToDomain(m *AuditModel) (*domain.CDIAudit, error) {
 
 	return &domain.CDIAudit{
 		ID:                    m.ID,
+		OwnerUserID:           m.OwnerUserID,
 		Demographics:          demographics,
 		AuditInfo:             auditInfo,
 		EmergencyDepartment:   ed,
@@ -321,6 +323,7 @@ func queryToModel(q *domain.PhysicianQuery) (*PhysicianQueryModel, error) {
 	}
 	return &PhysicianQueryModel{
 		ID:                     q.ID,
+		OwnerUserID:            q.OwnerUserID,
 		AuditID:                q.AuditID,
 		RuleID:                 q.RuleID,
 		ClinicalFamily:         q.ClinicalFamily,
@@ -353,6 +356,7 @@ func queryToDomain(m *PhysicianQueryModel) (*domain.PhysicianQuery, error) {
 	}
 	return &domain.PhysicianQuery{
 		ID:                        m.ID,
+		OwnerUserID:               m.OwnerUserID,
 		AuditID:                   m.AuditID,
 		RuleID:                    m.RuleID,
 		ClinicalFamily:            m.ClinicalFamily,

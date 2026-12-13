@@ -60,6 +60,7 @@ export class LoginComponent implements OnInit {
             this.requires2fa = true;
             return;
           }
+          this.facade.resetWorkspace();
           this.session.setSession(res.actor || this.username.trim(), res.role || 'ADMIN', res.token ?? null);
           this.facade.loadInitialWorkspace();
           this.router.navigateByUrl(this.returnUrl);

@@ -71,7 +71,7 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListAudits(w http.ResponseWriter, r *http.Request) {
-	items, err := h.audits.ListAudits(r.Context())
+	items, err := h.audits.ListAuditsByOwner(r.Context(), h.currentOwnerKey(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -85,6 +85,7 @@ func (h *Handler) CreateAudit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
 		return
 	}
+	payload.OwnerUserID = h.currentOwnerKey(r)
 	created, err := h.audits.CreateAudit(r.Context(), &payload)
 	if err != nil {
 		writeError(w, err)
@@ -95,7 +96,7 @@ func (h *Handler) CreateAudit(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetAudit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	item, err := h.audits.GetAudit(r.Context(), id)
+	item, err := h.requireOwnedAudit(r, id)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -105,12 +106,18 @@ func (h *Handler) GetAudit(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) UpdateAudit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	existing, err := h.requireOwnedAudit(r, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	var payload domain.CDIAudit
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
 		return
 	}
 	payload.ID = id
+	payload.OwnerUserID = existing.OwnerUserID
 	updated, err := h.audits.UpdateAudit(r.Context(), &payload)
 	if err != nil {
 		writeError(w, err)
@@ -121,6 +128,10 @@ func (h *Handler) UpdateAudit(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) DeleteAudit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedAudit(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	if err := h.audits.DeleteAudit(r.Context(), id); err != nil {
 		writeError(w, err)
 		return
@@ -130,6 +141,10 @@ func (h *Handler) DeleteAudit(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) EvaluateAudit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedAudit(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	result, err := h.audits.EvaluateAudit(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -141,7 +156,13 @@ func (h *Handler) EvaluateAudit(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ListQueries(w http.ResponseWriter, r *http.Request) {
 	auditID := r.URL.Query().Get("auditId")
 	status := r.URL.Query().Get("status")
-	items, err := h.queries.ListQueries(r.Context(), auditID, status)
+	if strings.TrimSpace(auditID) != "" {
+		if _, err := h.requireOwnedAudit(r, auditID); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	items, err := h.queries.ListQueriesByOwner(r.Context(), h.currentOwnerKey(r), auditID, status)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -155,6 +176,13 @@ func (h *Handler) CreateQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
 		return
 	}
+	if strings.TrimSpace(payload.AuditID) != "" {
+		if _, err := h.requireOwnedAudit(r, payload.AuditID); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	payload.OwnerUserID = h.currentOwnerKey(r)
 	created, err := h.queries.CreateManualQuery(r.Context(), &payload)
 	if err != nil {
 		writeError(w, err)
@@ -186,6 +214,10 @@ type reviewRequest struct {
 
 func (h *Handler) ReviewQuery(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedQuery(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	var req reviewRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
@@ -212,6 +244,10 @@ type providerResponseRequest struct {
 
 func (h *Handler) RecordProviderResponse(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedQuery(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	var req providerResponseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
@@ -261,6 +297,10 @@ func (h *Handler) ListGuidelines(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) ValidateAuditCoding(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedAudit(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	report, err := h.audits.ValidateAuditCoding(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -281,6 +321,10 @@ func (h *Handler) ValidateCodingDraft(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetQueryHistory(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedQuery(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	events, err := h.queries.GetQueryHistory(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -294,12 +338,28 @@ func (h *Handler) ListPHIAccessLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []domain.PHIAccessLog{})
 		return
 	}
+	actor := strings.TrimSpace(PrincipalFromContext(r.Context()).Actor)
+	if lister, ok := h.phiLogs.(usecase.PHIAccessActorLister); ok {
+		items, err := lister.ListRecentByActor(r.Context(), actor, 100)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
+		return
+	}
 	items, err := h.phiLogs.ListRecent(r.Context(), 100)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+	filtered := make([]domain.PHIAccessLog, 0, len(items))
+	for _, it := range items {
+		if strings.EqualFold(strings.TrimSpace(it.Actor), actor) {
+			filtered = append(filtered, it)
+		}
+	}
+	writeJSON(w, http.StatusOK, filtered)
 }
 
 type devTokenRequest struct {
@@ -421,7 +481,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	token, err := SignHS256Token(h.jwtSecret, user.FullName, user.Role, 1*time.Hour)
+	token, err := SignHS256UserToken(h.jwtSecret, user.ID, user.FullName, user.Role, 1*time.Hour)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -456,6 +516,13 @@ func (h *Handler) findAuthenticatedUser(r *http.Request) (*domain.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(p.UserID) != "" {
+		for i := range users {
+			if users[i].ID == p.UserID {
+				return &users[i], nil
+			}
+		}
+	}
 	for i := range users {
 		u := &users[i]
 		if strings.EqualFold(u.Username, p.Actor) || strings.EqualFold(u.FullName, p.Actor) || strings.EqualFold(u.Email, p.Actor) {
@@ -463,6 +530,75 @@ func (h *Handler) findAuthenticatedUser(r *http.Request) (*domain.User, error) {
 		}
 	}
 	return nil, &domain.DomainError{Sentinel: domain.ErrNotFound, Message: "authenticated user record not found"}
+}
+
+func (h *Handler) AuthMe(w http.ResponseWriter, r *http.Request) {
+	u, err := h.findAuthenticatedUser(r)
+	if err != nil {
+		p := PrincipalFromContext(r.Context())
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":          p.UserID,
+			"username":    p.Actor,
+			"fullName":    p.Actor,
+			"role":        p.Role,
+			"totpEnabled": false,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":          u.ID,
+		"username":    u.Username,
+		"fullName":    u.FullName,
+		"email":       u.Email,
+		"role":        strings.ToUpper(u.Role),
+		"isSuperuser": u.IsSuperuser,
+		"totpEnabled": u.TOTPEnabled,
+	})
+}
+
+func (h *Handler) currentOwnerKey(r *http.Request) string {
+	p := PrincipalFromContext(r.Context())
+	if strings.TrimSpace(p.UserID) != "" {
+		return strings.TrimSpace(p.UserID)
+	}
+	if h.users != nil {
+		if u, err := h.findAuthenticatedUser(r); err == nil && u != nil && strings.TrimSpace(u.ID) != "" {
+			return u.ID
+		}
+	}
+	actor := strings.ToLower(strings.TrimSpace(p.Actor))
+	if actor == "" {
+		return "actor:anonymous"
+	}
+	return "actor:" + actor
+}
+
+func (h *Handler) requireOwnedAudit(r *http.Request, auditID string) (*domain.CDIAudit, error) {
+	item, err := h.audits.GetAudit(r.Context(), auditID)
+	if err != nil {
+		return nil, err
+	}
+	if item.OwnerUserID != h.currentOwnerKey(r) {
+		return nil, &domain.DomainError{Sentinel: domain.ErrNotFound, Message: "audit not found"}
+	}
+	return item, nil
+}
+
+func (h *Handler) requireOwnedQuery(r *http.Request, queryID string) (*domain.PhysicianQuery, error) {
+	items, err := h.queries.ListQueries(r.Context(), "", "")
+	if err != nil {
+		return nil, err
+	}
+	ownerKey := h.currentOwnerKey(r)
+	for i := range items {
+		if items[i].ID == queryID {
+			if items[i].OwnerUserID != ownerKey {
+				return nil, &domain.DomainError{Sentinel: domain.ErrNotFound, Message: "query not found"}
+			}
+			return &items[i], nil
+		}
+	}
+	return nil, &domain.DomainError{Sentinel: domain.ErrNotFound, Message: "query not found"}
 }
 
 func (h *Handler) Setup2FA(w http.ResponseWriter, r *http.Request) {
@@ -506,6 +642,10 @@ func (h *Handler) Enable2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
+		return
+	}
+	if strings.TrimSpace(u.TOTPSecret) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no 2FA secret found; click 'Generate 2FA Secret' first"})
 		return
 	}
 	plainSecret, err := DecryptTOTPSecret(h.jwtSecret, u.TOTPSecret)
@@ -761,6 +901,12 @@ func (h *Handler) AnalyzeRawText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if strings.TrimSpace(id) != "" {
+		if _, err := h.requireOwnedAudit(r, id); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	var req analyzeTextRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
@@ -785,6 +931,7 @@ func (h *Handler) ImportFHIRBundle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	audit.OwnerUserID = h.currentOwnerKey(r)
 	created, err := h.audits.CreateAudit(r.Context(), audit)
 	if err != nil {
 		writeError(w, err)
@@ -812,6 +959,12 @@ func (h *Handler) ScanOCRImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if strings.TrimSpace(id) != "" {
+		if _, err := h.requireOwnedAudit(r, id); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	var req ocrScanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: err.Error()})
@@ -850,6 +1003,10 @@ func (h *Handler) RefineQueryWithAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedQuery(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	p := PrincipalFromContext(r.Context())
 	updated, err := h.aiAnalysis.RefineQueryWithAI(r.Context(), id, p.Actor)
 	if err != nil {
@@ -872,6 +1029,10 @@ func (h *Handler) GenerateAuditReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedAudit(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	report, err := h.aiAnalysis.GenerateAuditReport(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -886,6 +1047,10 @@ func (h *Handler) ExportAuditReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if _, err := h.requireOwnedAudit(r, id); err != nil {
+		writeError(w, err)
+		return
+	}
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	if format == "" {
 		format = "pdf"

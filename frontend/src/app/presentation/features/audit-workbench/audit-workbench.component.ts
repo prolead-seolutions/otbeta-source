@@ -1,11 +1,12 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, effect, inject } from '@angular/core';
+import { Component, HostListener, NgZone, OnDestroy, OnInit, effect, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CdiWorkbenchFacade } from '../../../core/application/facades/cdi-workbench.facade';
 import { OcrImagePayload } from '../../../core/application/ports/gateways';
 import { CDIAudit, DiagnosisEntry, createEmptyAudit } from '../../../core/domain/audit.model';
 import { StructuredExtractionOutput } from '../../../core/domain/cdi-engine.model';
+import { VoiceInputDirective } from '../../shared/voice-input.directive';
 
 type SectionTab =
   | 'demographics'
@@ -20,13 +21,14 @@ type SectionTab =
 @Component({
   selector: 'app-audit-workbench',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, VoiceInputDirective],
   templateUrl: './audit-workbench.component.html',
   styleUrl: './audit-workbench.component.scss'
 })
-export class AuditWorkbenchComponent implements OnInit {
+export class AuditWorkbenchComponent implements OnInit, OnDestroy {
   readonly facade = inject(CdiWorkbenchFacade);
   private readonly router = inject(Router);
+  private readonly zone = inject(NgZone);
 
   activeTab: SectionTab = 'demographics';
   draft: CDIAudit = createEmptyAudit();
@@ -37,6 +39,25 @@ export class AuditWorkbenchComponent implements OnInit {
   ocrEnhanceContrast = true;
   ocrImages: OcrImagePayload[] = [];
   ocrRawText = '';
+
+  // Full-Chart Voice Dictation state
+  readonly speechSupported =
+    typeof window !== 'undefined' &&
+    ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+  voiceModalOpen = false;
+  voiceListening = false;
+  voiceTranscript = '';
+  voiceInterim = '';
+  private fullVoiceRecognition: {
+    continuous: boolean;
+    interimResults: boolean;
+    lang: string;
+    onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+    onerror: (() => void) | null;
+    onend: (() => void) | null;
+    start(): void;
+    stop(): void;
+  } | null = null;
 
   readonly sectionTabs: { id: SectionTab; badge: string; label: string }[] = [
     { id: 'demographics', badge: '1–2', label: 'Demographics & Audit' },
@@ -262,6 +283,123 @@ export class AuditWorkbenchComponent implements OnInit {
 
   toggleOcrPanel(): void {
     this.ocrPanelOpen = !this.ocrPanelOpen;
+  }
+
+  toggleVoiceModal(): void {
+    this.voiceModalOpen = !this.voiceModalOpen;
+    if (!this.voiceModalOpen) {
+      this.stopFullVoiceDictation();
+    }
+  }
+
+  toggleFullVoiceDictation(): void {
+    if (this.voiceListening) {
+      this.stopFullVoiceDictation();
+      return;
+    }
+
+    type RecCtor = new () => NonNullable<AuditWorkbenchComponent['fullVoiceRecognition']>;
+    const win = window as unknown as {
+      SpeechRecognition?: RecCtor;
+      webkitSpeechRecognition?: RecCtor;
+    };
+    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Ctor) {
+      this.facade.errorMessage.set('Speech-to-text is not supported in this browser. Please use Chrome or Edge.');
+      return;
+    }
+
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+
+    rec.onresult = (event) => {
+      this.zone.run(() => {
+        let interim = '';
+        let finalized = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const chunk = event.results[i][0]?.transcript ?? '';
+          if (event.results[i].isFinal) {
+            finalized += chunk + ' ';
+          } else {
+            interim += chunk;
+          }
+        }
+        if (finalized.trim()) {
+          const cur = this.voiceTranscript.trim();
+          this.voiceTranscript = cur ? `${cur} ${finalized.trim()}` : finalized.trim();
+        }
+        this.voiceInterim = interim.trim();
+      });
+    };
+
+    rec.onerror = () => {
+      this.zone.run(() => this.stopFullVoiceDictation());
+    };
+
+    rec.onend = () => {
+      this.zone.run(() => {
+        this.voiceListening = false;
+        this.voiceInterim = '';
+      });
+    };
+
+    this.fullVoiceRecognition = rec;
+    this.voiceListening = true;
+    rec.start();
+  }
+
+  stopFullVoiceDictation(): void {
+    if (this.fullVoiceRecognition) {
+      try {
+        this.fullVoiceRecognition.stop();
+      } catch {
+        // Ignore already-stopped recognition
+      }
+      this.fullVoiceRecognition = null;
+    }
+    this.voiceListening = false;
+    this.voiceInterim = '';
+  }
+
+  clearVoiceTranscript(): void {
+    this.voiceTranscript = '';
+    this.voiceInterim = '';
+  }
+
+  populateFromVoice(runCdiAfter: boolean): void {
+    const text = this.voiceTranscript.trim();
+    if (!text) {
+      return;
+    }
+    this.stopFullVoiceDictation();
+    this.facade.analyzeRawClinicalNote(this.draft.id, text, true, (res) => {
+      this.applyExtractionToDraft(res);
+      this.voiceModalOpen = false;
+      if (runCdiAfter) {
+        this.saveAndEvaluate();
+      }
+    });
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    try {
+      return JSON.stringify(this.draft) !== JSON.stringify(this.facade.selectedAudit());
+    } catch {
+      return false;
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.stopFullVoiceDictation();
   }
 
   onOcrFileSelected(event: Event): void {

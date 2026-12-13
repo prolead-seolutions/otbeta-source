@@ -43,9 +43,6 @@ func (u *AuditUsecase) CreateAudit(ctx context.Context, audit *domain.CDIAudit) 
 	if audit == nil {
 		return nil, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: "audit payload is required"}
 	}
-	if strings.TrimSpace(audit.Demographics.EncounterID) == "" && strings.TrimSpace(audit.Demographics.PatientMRN) == "" {
-		return nil, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: "encounterId or patientMrn is required"}
-	}
 	now := time.Now().UTC()
 	if strings.TrimSpace(audit.ID) == "" {
 		audit.ID = generateID("aud")
@@ -85,6 +82,24 @@ func (u *AuditUsecase) ListAudits(ctx context.Context) ([]domain.CDIAudit, error
 	return u.auditRepo.List(ctx)
 }
 
+// ListAuditsByOwner returns only audits owned by ownerUserID, using SQL filtering when supported.
+func (u *AuditUsecase) ListAuditsByOwner(ctx context.Context, ownerUserID string) ([]domain.CDIAudit, error) {
+	if lister, ok := u.auditRepo.(AuditOwnerLister); ok {
+		return lister.ListByOwner(ctx, ownerUserID)
+	}
+	items, err := u.auditRepo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.CDIAudit, 0, len(items))
+	for _, it := range items {
+		if it.OwnerUserID == ownerUserID {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
 func (u *AuditUsecase) DeleteAudit(ctx context.Context, id string) error {
 	return u.auditRepo.Delete(ctx, id)
 }
@@ -107,6 +122,7 @@ func (u *AuditUsecase) EvaluateAudit(ctx context.Context, auditID string) (*doma
 	result := u.engine.RunPipeline(audit, rules, existingQueries)
 	for i := range result.GeneratedQueries {
 		q := &result.GeneratedQueries[i]
+		q.OwnerUserID = audit.OwnerUserID
 		if q.ID == "" {
 			q.ID = generateID("qry")
 		}

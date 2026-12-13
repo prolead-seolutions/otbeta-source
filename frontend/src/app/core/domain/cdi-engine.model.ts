@@ -266,6 +266,17 @@ export interface ReportQueryItem {
   providerResponse?: string;
 }
 
+export interface ClinicalIndicatorsSummary {
+  historyAndPhysical: string;
+  physicianProgressNotes: string;
+  laboratoryFindings: string;
+  vitalSigns: string;
+  diagnosticStudies: string;
+  physicalExamination: string;
+  treatmentAndInterventions: string;
+  additionalClinicalFindings: string;
+}
+
 export interface CDIAuditReport {
   reportId: string;
   auditId: string;
@@ -280,6 +291,9 @@ export interface CDIAuditReport {
   queryGovernanceSummary: ReportQueryItem[];
   codingValidation: CodingValidationReport;
   recommendationsNarrative: string;
+  clinicalIndicators?: ClinicalIndicatorsSummary;
+  documentationClarifications?: string[];
+  physicianQueryStatements?: string[];
   markdownReport: string;
   generatedAt: string;
 }

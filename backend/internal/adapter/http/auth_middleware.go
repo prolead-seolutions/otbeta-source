@@ -24,12 +24,14 @@ const principalContextKey contextKey = "cdi_principal"
 
 // Principal represents the authenticated actor and RBAC role.
 type Principal struct {
-	Actor string `json:"actor"`
-	Role  string `json:"role"`
+	UserID string `json:"userId,omitempty"`
+	Actor  string `json:"actor"`
+	Role   string `json:"role"`
 }
 
 type jwtClaims struct {
 	Jti  string `json:"jti,omitempty"`
+	Uid  string `json:"uid,omitempty"`
 	Sub  string `json:"sub"`
 	Role string `json:"role"`
 	Exp  int64  `json:"exp"`
@@ -113,11 +115,17 @@ func isTokenRevoked(jti, rawToken string) bool {
 
 // SignHS256Token issues a standard HS256 JWT without third-party dependencies.
 func SignHS256Token(secret, actor, role string, ttl time.Duration) (string, error) {
+	return SignHS256UserToken(secret, "", actor, role, ttl)
+}
+
+// SignHS256UserToken issues an HS256 JWT bound to an immutable userID, actor display name, and role.
+func SignHS256UserToken(secret, userID, actor, role string, ttl time.Duration) (string, error) {
 	headerJSON, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
 	jtiBytes := make([]byte, 8)
 	_, _ = rand.Read(jtiBytes)
 	claimsJSON, _ := json.Marshal(jwtClaims{
 		Jti:  hex.EncodeToString(jtiBytes),
+		Uid:  strings.TrimSpace(userID),
 		Sub:  actor,
 		Role: strings.ToUpper(role),
 		Exp:  time.Now().Add(ttl).Unix(),
@@ -164,7 +172,7 @@ func VerifyHS256Token(secret, token string) (*Principal, error) {
 	if strings.TrimSpace(claims.Sub) == "" || strings.TrimSpace(claims.Role) == "" {
 		return nil, errors.New("JWT missing sub or role claim")
 	}
-	return &Principal{Actor: claims.Sub, Role: strings.ToUpper(claims.Role)}, nil
+	return &Principal{UserID: claims.Uid, Actor: claims.Sub, Role: strings.ToUpper(claims.Role)}, nil
 }
 
 // PrincipalFromContext extracts the authenticated Principal if present.

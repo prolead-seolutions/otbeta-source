@@ -124,6 +124,9 @@
   padding: 0.36rem 0.72rem;
   font-size: 0.78rem;
   font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -149,8 +152,8 @@
   padding: 0 1.5rem;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  overflow-x: auto;
+  gap: 0.5rem;
+  overflow: visible;
 }
 
 .subnav a {
@@ -175,6 +178,76 @@
 .subnav a.active-link {
   color: var(--brand-primary);
   border-bottom-color: var(--brand-primary);
+}
+
+.nav-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nav-dropdown-trigger {
+  background: transparent;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  color: var(--text-secondary);
+  padding: 0.7rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-dropdown-trigger:hover,
+.nav-dropdown.open .nav-dropdown-trigger {
+  color: var(--brand-primary);
+  background-color: #f8fafd;
+}
+
+.nav-caret {
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.nav-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  min-width: 220px;
+  background-color: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  padding: 0.35rem 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-dropdown-menu a {
+  border-bottom: none;
+  border-left: 3px solid transparent;
+  padding: 0.6rem 1rem;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.nav-dropdown-menu a:hover {
+  background-color: #f8fafd;
+  color: var(--brand-primary);
+}
+
+.nav-dropdown-menu a.active-link {
+  border-bottom-color: transparent;
+  border-left-color: var(--brand-primary);
+  background-color: #f0f6fc;
+  color: var(--brand-primary);
 }
 
 .nav-pill {

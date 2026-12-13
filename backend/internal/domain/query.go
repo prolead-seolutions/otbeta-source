@@ -59,8 +59,9 @@ type ComplianceCheckResult struct {
 
 // PhysicianQuery models Section 14 Physician Query Management + Governance metadata.
 type PhysicianQuery struct {
-	ID                       string                `json:"id"`
-	AuditID                  string                `json:"auditId"`
+	ID                        string                `json:"id"`
+	OwnerUserID               string                `json:"ownerUserId,omitempty"`
+	AuditID                   string                `json:"auditId"`
 	RuleID                   string                `json:"ruleId"`
 	ClinicalFamily           string                `json:"clinicalFamily"`
 	RuleVersion              string                `json:"ruleVersion"`

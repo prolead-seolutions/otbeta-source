@@ -38,6 +38,24 @@ func (u *QueryUsecase) ListQueries(ctx context.Context, auditID string, status s
 	return u.queryRepo.ListAll(ctx, status)
 }
 
+// ListQueriesByOwner returns only queries owned by ownerUserID, using SQL filtering when supported.
+func (u *QueryUsecase) ListQueriesByOwner(ctx context.Context, ownerUserID, auditID, status string) ([]domain.PhysicianQuery, error) {
+	if lister, ok := u.queryRepo.(QueryOwnerLister); ok {
+		return lister.ListByOwner(ctx, ownerUserID, auditID, status)
+	}
+	items, err := u.ListQueries(ctx, auditID, status)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.PhysicianQuery, 0, len(items))
+	for _, q := range items {
+		if q.OwnerUserID == ownerUserID && (strings.TrimSpace(status) == "" || string(q.Status) == status) {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
 func (u *QueryUsecase) CreateManualQuery(ctx context.Context, query *domain.PhysicianQuery) (*domain.PhysicianQuery, error) {
 	if query == nil || strings.TrimSpace(query.AuditID) == "" {
 		return nil, &domain.DomainError{Sentinel: domain.ErrInvalidInput, Message: "auditId is required"}

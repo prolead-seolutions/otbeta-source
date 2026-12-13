@@ -1,0 +1,154 @@
+<div class="security-page">
+  <header class="card security-hero">
+    <div class="hero-identity">
+      <div class="hero-avatar" aria-hidden="true">
+        {{ (session.actor() || 'U').slice(0, 2).toUpperCase() }}
+      </div>
+      <div>
+        <div class="hero-title-row">
+          <h2>Account Security</h2>
+          <span class="role-badge">{{ session.role() }}</span>
+        </div>
+        <p class="security-subtitle">
+          Manage Two-Factor Authentication (TOTP 2FA) and password credentials for
+          <strong>{{ session.actor() }}</strong>.
+        </p>
+      </div>
+    </div>
+    <a routerLink="/audits" class="btn btn-secondary">&larr; Back to CDI Audit</a>
+  </header>
+
+  <div class="security-grid">
+    <section class="card security-card">
+      <div class="card-head">
+        <div class="card-icon" aria-hidden="true">&#128274;</div>
+        <div class="card-head-text">
+          <div class="card-title-row">
+            <h3>Two-Factor Authentication (TOTP 2FA)</h3>
+            <span
+              *ngIf="totpEnabled !== null"
+              class="status-pill"
+              [class.enabled]="totpEnabled"
+              [class.disabled]="!totpEnabled">
+              {{ totpEnabled ? '2FA Enabled' : '2FA Not Enabled' }}
+            </span>
+          </div>
+          <p class="card-sub">
+            Protect your account with Google Authenticator, Authy, or Microsoft Authenticator.
+          </p>
+        </div>
+      </div>
+
+      <div class="alert alert-error" *ngIf="twoFactorError">{{ twoFactorError }}</div>
+      <div class="alert alert-status" *ngIf="twoFactorMessage">{{ twoFactorMessage }}</div>
+
+      <div class="step-block">
+        <div class="step-label">1. Generate Authenticator Secret</div>
+        <p class="step-hint">Create a new TOTP secret key to link your authenticator app.</p>
+        <button type="button" class="btn btn-primary" (click)="setup2FA()">
+          Generate 2FA Secret
+        </button>
+      </div>
+
+      <div class="secret-box qr-setup-box" *ngIf="twoFactorSecret">
+        <div class="qr-frame" *ngIf="twoFactorQrDataUrl">
+          <img [src]="twoFactorQrDataUrl" alt="Scan QR code with authenticator app" class="qr-image">
+        </div>
+        <div class="qr-details">
+          <div class="qr-details-title">Scan this QR code in Google Authenticator, Authy, or Microsoft Authenticator</div>
+          <div class="secret-copy-row">
+            <strong>Manual Secret Key:</strong>
+            <code>{{ twoFactorSecret }}</code>
+            <button type="button" class="btn-copy-secret" (click)="copySecret()">
+              {{ secretCopied ? 'Copied!' : 'Copy Secret' }}
+            </button>
+          </div>
+          <div class="qr-uri-line">
+            <strong>Account URI:</strong>
+            <a [href]="twoFactorUri">{{ twoFactorUri }}</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="secret-box" *ngIf="twoFactorRecoveryCodes.length > 0">
+        <strong>Single-Use Recovery Backup Codes (store safely — shown once):</strong>
+        <div class="recovery-grid">
+          <code *ngFor="let c of twoFactorRecoveryCodes">{{ c }}</code>
+        </div>
+      </div>
+
+      <div class="step-block">
+        <div class="step-label">2. Verify &amp; Manage 2FA Status</div>
+        <div class="field-group">
+          <label for="totp-code-input">6-Digit Authenticator Code</label>
+          <input
+            id="totp-code-input"
+            name="totpCode"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            [(ngModel)]="twoFactorCode"
+            placeholder="e.g. 123456">
+        </div>
+        <div class="verify-actions">
+          <button type="button" class="btn btn-accent" (click)="enable2FA()">Enable 2FA</button>
+          <button type="button" class="btn btn-danger" (click)="disable2FA()">Disable 2FA</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card security-card">
+      <div class="card-head">
+        <div class="card-icon" aria-hidden="true">&#128273;</div>
+        <div>
+          <h3>Change Password</h3>
+          <p class="card-sub">
+            Update your login password. Use at least 8 characters with mixed case and numbers.
+          </p>
+        </div>
+      </div>
+
+      <div class="alert alert-error" *ngIf="passwordError">{{ passwordError }}</div>
+      <div class="alert alert-status" *ngIf="passwordMessage">{{ passwordMessage }}</div>
+
+      <form class="password-form" (ngSubmit)="changePassword()" autocomplete="on">
+        <div class="field-group">
+          <label for="current-password">Current Password</label>
+          <input
+            id="current-password"
+            name="currentPassword"
+            type="password"
+            autocomplete="current-password"
+            [(ngModel)]="currentPassword"
+            placeholder="Enter current password">
+        </div>
+        <div class="field-group">
+          <label for="new-password">New Password</label>
+          <input
+            id="new-password"
+            name="newPassword"
+            type="password"
+            autocomplete="new-password"
+            [(ngModel)]="newPassword"
+            placeholder="Minimum 8 characters">
+        </div>
+        <div class="field-group">
+          <label for="confirm-password">Confirm New Password</label>
+          <input
+            id="confirm-password"
+            name="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            [(ngModel)]="confirmPassword"
+            placeholder="Re-enter new password">
+        </div>
+        <div class="form-footer-actions">
+          <button type="submit" class="btn btn-primary">
+            Update Password
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+</div>

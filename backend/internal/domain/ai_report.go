@@ -71,25 +71,40 @@ type ReportQueryItem struct {
 	ProviderResponse string           `json:"providerResponse,omitempty"`
 }
 
+// ClinicalIndicatorsSummary holds the 8 structured clinical evidence lines for the CDI Report.
+type ClinicalIndicatorsSummary struct {
+	HistoryAndPhysical         string `json:"historyAndPhysical"`
+	PhysicianProgressNotes     string `json:"physicianProgressNotes"`
+	LaboratoryFindings         string `json:"laboratoryFindings"`
+	VitalSigns                 string `json:"vitalSigns"`
+	DiagnosticStudies          string `json:"diagnosticStudies"`
+	PhysicalExamination        string `json:"physicalExamination"`
+	TreatmentAndInterventions  string `json:"treatmentAndInterventions"`
+	AdditionalClinicalFindings string `json:"additionalClinicalFindings"`
+}
+
 // CDIAuditReport is the structured + Markdown executive deliverable grounded in verified engine & coding results.
 type CDIAuditReport struct {
-	ReportID                  string                 `json:"reportId"`
-	AuditID                   string                 `json:"auditId"`
-	EncounterID               string                 `json:"encounterId"`
-	PatientMRN                string                 `json:"patientMrn"`
-	AdmissionDate             string                 `json:"admissionDate,omitempty"`
-	DischargeDate             string                 `json:"dischargeDate,omitempty"`
-	PatientStatus             string                 `json:"patientStatus,omitempty"`
-	Auditor                   string                 `json:"auditor,omitempty"`
-	ReviewDate                string                 `json:"reviewDate,omitempty"`
-	ProposedPrincipalICD10CM  string                 `json:"proposedPrincipalIcd10Cm,omitempty"`
-	WorkingMSDRG              string                 `json:"workingMsDrg,omitempty"`
-	FinalMSDRG                string                 `json:"finalMsDrg,omitempty"`
-	SOIROM                    string                 `json:"soiRom,omitempty"`
-	SecondaryICD10AndPOA      []DiagnosisEntry       `json:"secondaryIcd10AndPoa,omitempty"`
-	ProviderMode              string                 `json:"providerMode"`
-	GuidelineCycle            string                 `json:"guidelineCycle"`
-	ExecutiveSummary          string                 `json:"executiveSummary"`
+	ReportID                   string                    `json:"reportId"`
+	AuditID                    string                    `json:"auditId"`
+	EncounterID                string                    `json:"encounterId"`
+	PatientMRN                 string                    `json:"patientMrn"`
+	AdmissionDate              string                    `json:"admissionDate,omitempty"`
+	DischargeDate              string                    `json:"dischargeDate,omitempty"`
+	PatientStatus              string                    `json:"patientStatus,omitempty"`
+	Auditor                    string                    `json:"auditor,omitempty"`
+	ReviewDate                 string                    `json:"reviewDate,omitempty"`
+	ProposedPrincipalICD10CM   string                    `json:"proposedPrincipalIcd10Cm,omitempty"`
+	WorkingMSDRG               string                    `json:"workingMsDrg,omitempty"`
+	FinalMSDRG                 string                    `json:"finalMsDrg,omitempty"`
+	SOIROM                     string                    `json:"soiRom,omitempty"`
+	SecondaryICD10AndPOA       []DiagnosisEntry          `json:"secondaryIcd10AndPoa,omitempty"`
+	ProviderMode               string                    `json:"providerMode"`
+	GuidelineCycle             string                    `json:"guidelineCycle"`
+	ClinicalIndicators         ClinicalIndicatorsSummary `json:"clinicalIndicators"`
+	DocumentationClarifications []string                 `json:"documentationClarifications"`
+	PhysicianQueryStatements   []string                  `json:"physicianQueryStatements"`
+	ExecutiveSummary           string                    `json:"executiveSummary"`
 	ClinicalTimelineNarrative string                 `json:"clinicalTimelineNarrative"`
 	ClinicalMetrics           ClinicalMetrics        `json:"clinicalMetrics"`
 	IdentifiedGaps            []ReportGapItem        `json:"identifiedGaps"`

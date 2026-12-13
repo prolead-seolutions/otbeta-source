@@ -50,6 +50,21 @@ type PHIAccessRepository interface {
 	ListRecent(ctx context.Context, limit int) ([]domain.PHIAccessLog, error)
 }
 
+// AuditOwnerLister is an optional capability for SQL-level owner-scoped audit listing.
+type AuditOwnerLister interface {
+	ListByOwner(ctx context.Context, ownerUserID string) ([]domain.CDIAudit, error)
+}
+
+// QueryOwnerLister is an optional capability for SQL-level owner-scoped query listing.
+type QueryOwnerLister interface {
+	ListByOwner(ctx context.Context, ownerUserID, auditID, status string) ([]domain.PhysicianQuery, error)
+}
+
+// PHIAccessActorLister is an optional capability for SQL-level actor-scoped PHI log listing.
+type PHIAccessActorLister interface {
+	ListRecentByActor(ctx context.Context, actor string, limit int) ([]domain.PHIAccessLog, error)
+}
+
 // ClinicalAIProvider abstracts external/local LLM adapters for PHI-safe extraction, query wording refinement, and report synthesis.
 type ClinicalAIProvider interface {
 	ProviderMode() string

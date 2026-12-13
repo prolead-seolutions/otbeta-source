@@ -17,6 +17,7 @@ export interface AuditInformation {
   reviewDate: string;
   auditor: string;
   status: AuditStatus;
+  auditorNotes?: string;
 }
 
 export interface EmergencyDepartmentSection {
@@ -165,7 +166,8 @@ export function createEmptyAudit(): CDIAudit {
     auditInfo: {
       reviewDate: today,
       auditor: 'CDI Specialist',
-      status: 'draft'
+      status: 'draft',
+      auditorNotes: ''
     },
     emergencyDepartment: {
       chiefComplaint: '',

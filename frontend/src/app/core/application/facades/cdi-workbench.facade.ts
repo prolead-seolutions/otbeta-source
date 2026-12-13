@@ -71,7 +71,9 @@ export class CdiWorkbenchFacade {
       .pipe(
         tap((items) => {
           this.audits.set(items);
-          if (items.length > 0 && !this.selectedAudit().id) {
+          if (items.length === 0) {
+            this.selectedAudit.set(createEmptyAudit());
+          } else if (!this.selectedAudit().id || !items.some((a) => a.id === this.selectedAudit().id)) {
             this.selectedAudit.set(structuredClone(items[0]));
           }
         }),
@@ -97,7 +99,25 @@ export class CdiWorkbenchFacade {
   startNewAudit(): void {
     this.selectedAudit.set(createEmptyAudit());
     this.pipelineResult.set(null);
+    this.auditReport.set(null);
+    this.codingValidationReport.set(null);
+    this.extractionResult.set(null);
     this.statusMessage.set('New CDI audit form initialized.');
+  }
+
+  resetWorkspace(): void {
+    this.audits.set([]);
+    this.selectedAudit.set(createEmptyAudit());
+    this.pipelineResult.set(null);
+    this.queries.set([]);
+    this.liveComplianceCheck.set(null);
+    this.codingValidationReport.set(null);
+    this.selectedQueryHistory.set([]);
+    this.phiAccessLogs.set([]);
+    this.extractionResult.set(null);
+    this.auditReport.set(null);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
   }
 
   saveAudit(audit: CDIAudit, runEvaluationAfter = false): void {
@@ -140,6 +160,7 @@ export class CdiWorkbenchFacade {
               `${result.complianceBlockedCount} firewall-blocked.`
           );
           this.refreshQueries();
+          this.generateAuditReport(auditId);
         }),
         catchError((err) => {
           this.errorMessage.set(err?.error?.error ?? 'Failed to run CDI rules pipeline');
