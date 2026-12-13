@@ -32,6 +32,8 @@ export class UsersAdminComponent implements OnInit {
   readonly users = signal<CdiUserSummary[]>([]);
   readonly roles: CdiUserRole[] = ['CDI_SPECIALIST', 'AUDITOR', 'CODING_LEAD', 'PROVIDER', 'ADMIN'];
 
+  activeTab: 'accounts' | 'create' | 'audit-log' = 'accounts';
+  searchTerm = '';
   username = '';
   email = '';
   fullName = '';
@@ -54,6 +56,28 @@ export class UsersAdminComponent implements OnInit {
     });
   }
 
+  filteredUsers(): CdiUserSummary[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) {
+      return this.users();
+    }
+    return this.users().filter(
+      (u) =>
+        u.username.toLowerCase().includes(q) ||
+        u.fullName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+    );
+  }
+
+  setTab(tab: 'accounts' | 'create' | 'audit-log'): void {
+    this.activeTab = tab;
+    this.errorMsg = '';
+    if (tab === 'audit-log') {
+      this.facade.loadPhiAccessLogs();
+    }
+  }
+
   createUser(): void {
     this.errorMsg = '';
     this.statusMsg = '';
@@ -72,6 +96,7 @@ export class UsersAdminComponent implements OnInit {
           this.email = '';
           this.fullName = '';
           this.password = '';
+          this.activeTab = 'accounts';
           this.loadUsers();
         },
         error: (err) => {

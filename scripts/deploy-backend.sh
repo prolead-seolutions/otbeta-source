@@ -76,72 +76,84 @@ mkdir -p "$APP_DIR/logs"
 rsync -a --delete --exclude='.env' --exclude='*.db' "$SRC_DIR/" "$APP_DIR/"
 chown -R "$SERVICE_USER:$GROUP" "$APP_DIR"
 
-# PostgreSQL Setup
-echo -e "${YELLOW}Configuring PostgreSQL database '$DB_NAME'...${NC}"
-systemctl start postgresql
-systemctl enable postgresql
+# PostgreSQL Setup (optional)
+read -p "Configure PostgreSQL database '$DB_NAME'? (y/n) [default: n]: " CONFIGURE_DB
+CONFIGURE_DB=${CONFIGURE_DB:-n}
+if [[ "$CONFIGURE_DB" =~ ^[Yy]$ ]]; then
+    echo -e "${YELLOW}Configuring PostgreSQL database '$DB_NAME'...${NC}"
+    systemctl start postgresql
+    systemctl enable postgresql
 
-if [ -z "$DB_PASSWORD" ]; then
-    read -s -p "Enter PostgreSQL password for user '$DB_USER' (leave blank to auto-generate): " DB_PASSWORD
-    echo ""
     if [ -z "$DB_PASSWORD" ]; then
-        DB_PASSWORD=$(openssl rand -hex 20)
+        read -s -p "Enter PostgreSQL password for user '$DB_USER' (leave blank to auto-generate): " DB_PASSWORD
+        echo ""
+        if [ -z "$DB_PASSWORD" ]; then
+            DB_PASSWORD=$(openssl rand -hex 20)
+        fi
     fi
+
+    sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname = '$DB_USER'" | grep -q 1 || \
+        sudo -u postgres psql -c "CREATE USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
+    sudo -u postgres psql -c "ALTER USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
+    sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 || \
+        sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;"
+    sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;"
+    echo -e "${GREEN}✓ PostgreSQL ready ($DB_NAME)${NC}"
+else
+    echo -e "${GREEN}✓ Skipping PostgreSQL database configuration${NC}"
 fi
 
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname = '$DB_USER'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
-sudo -u postgres psql -c "ALTER USER $DB_USER WITH ENCRYPTED PASSWORD '$DB_PASSWORD';"
-sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;"
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;"
-echo -e "${GREEN}✓ PostgreSQL ready ($DB_NAME)${NC}"
-
 # Environment file (.env)
-if [ ! -f "$APP_DIR/.env" ]; then
+if [ -s "$APP_DIR/.env" ]; then
+    echo -e "${GREEN}✓ Existing $APP_DIR/.env found — skipping .env setup${NC}"
+    chown "$SERVICE_USER:$GROUP" "$APP_DIR/.env"
+    chmod 600 "$APP_DIR/.env"
+else
     if [ -f "$SRC_DIR/.env.example" ]; then
         cp "$SRC_DIR/.env.example" "$APP_DIR/.env"
     else
         touch "$APP_DIR/.env"
     fi
-fi
 
-upsert_env() {
-    local key="$1"
-    local val="$2"
-    if grep -q "^${key}=" "$APP_DIR/.env" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${val}|g" "$APP_DIR/.env"
-    else
-        echo "${key}=${val}" >> "$APP_DIR/.env"
+    upsert_env() {
+        local key="$1"
+        local val="$2"
+        if grep -q "^${key}=" "$APP_DIR/.env" 2>/dev/null; then
+            sed -i "s|^${key}=.*|${key}=${val}|g" "$APP_DIR/.env"
+        else
+            echo "${key}=${val}" >> "$APP_DIR/.env"
+        fi
+    }
+
+    read -p "Enter allowed CORS origin(s) [default: https://otbeta.com,https://www.otbeta.com]: " CORS_ORIGINS
+    CORS_ORIGINS=${CORS_ORIGINS:-"https://otbeta.com,https://www.otbeta.com"}
+
+    read -p "Auth mode (enforced / optional) [default: enforced]: " AUTH_MODE
+    AUTH_MODE=${AUTH_MODE:-enforced}
+
+    JWT_SECRET=$(grep "^CDI_JWT_SECRET=" "$APP_DIR/.env" | cut -d= -f2- || true)
+    if [ -z "$JWT_SECRET" ] || [[ "$JWT_SECRET" == *"change-in-prod"* ]] || [[ "$JWT_SECRET" == *"replace-with"* ]]; then
+        JWT_SECRET=$(openssl rand -hex 32)
     fi
-}
 
-read -p "Enter allowed CORS origin(s) [default: https://otbeta.com,https://www.otbeta.com]: " CORS_ORIGINS
-CORS_ORIGINS=${CORS_ORIGINS:-"https://otbeta.com,https://www.otbeta.com"}
+    read -p "AI Provider (offline / gemini / openai / ollama) [default: offline]: " AI_PROVIDER
+    AI_PROVIDER=${AI_PROVIDER:-offline}
 
-read -p "Auth mode (enforced / optional) [default: enforced]: " AUTH_MODE
-AUTH_MODE=${AUTH_MODE:-enforced}
+    if [[ "$CONFIGURE_DB" =~ ^[Yy]$ ]]; then
+        upsert_env "CDI_DB_DRIVER" "postgres"
+        upsert_env "CDI_DB_DSN" "postgres://${DB_USER}:${DB_PASSWORD}@127.0.0.1:5432/${DB_NAME}?sslmode=disable"
+    fi
+    upsert_env "CDI_CORS_ORIGINS" "$CORS_ORIGINS"
+    upsert_env "CDI_AUTH_MODE" "$AUTH_MODE"
+    upsert_env "CDI_JWT_SECRET" "$JWT_SECRET"
+    upsert_env "CDI_AI_PROVIDER" "$AI_PROVIDER"
+    upsert_env "CDI_PHI_RETENTION_DAYS" "2190"
+    sed -i '/^CDI_PORT=/d' "$APP_DIR/.env"
 
-JWT_SECRET=$(grep "^CDI_JWT_SECRET=" "$APP_DIR/.env" | cut -d= -f2- || true)
-if [ -z "$JWT_SECRET" ] || [[ "$JWT_SECRET" == *"change-in-prod"* ]] || [[ "$JWT_SECRET" == *"replace-with"* ]]; then
-    JWT_SECRET=$(openssl rand -hex 32)
+    chown "$SERVICE_USER:$GROUP" "$APP_DIR/.env"
+    chmod 600 "$APP_DIR/.env"
+    echo -e "${GREEN}✓ Configured $APP_DIR/.env${NC}"
 fi
-
-read -p "AI Provider (offline / gemini / openai / ollama) [default: offline]: " AI_PROVIDER
-AI_PROVIDER=${AI_PROVIDER:-offline}
-
-upsert_env "CDI_DB_DRIVER" "postgres"
-upsert_env "CDI_DB_DSN" "postgres://${DB_USER}:${DB_PASSWORD}@127.0.0.1:5432/${DB_NAME}?sslmode=disable"
-upsert_env "CDI_CORS_ORIGINS" "$CORS_ORIGINS"
-upsert_env "CDI_AUTH_MODE" "$AUTH_MODE"
-upsert_env "CDI_JWT_SECRET" "$JWT_SECRET"
-upsert_env "CDI_AI_PROVIDER" "$AI_PROVIDER"
-upsert_env "CDI_PHI_RETENTION_DAYS" "2190"
-sed -i '/^CDI_PORT=/d' "$APP_DIR/.env"
-
-chown "$SERVICE_USER:$GROUP" "$APP_DIR/.env"
-chmod 600 "$APP_DIR/.env"
-echo -e "${GREEN}✓ Configured $APP_DIR/.env${NC}"
 
 # Build Go binaries
 echo -e "${YELLOW}Building OT Beta Go API & createsuperuser binaries...${NC}"

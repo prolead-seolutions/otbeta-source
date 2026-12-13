@@ -1,136 +1,229 @@
 <div class="users-page">
-  <div class="users-layout">
-    <section class="card">
-      <div class="users-head">
-        <div>
-          <h2>User &amp; Role Administration</h2>
-          <p class="subtext">Manage hospital CDI specialists, auditors, coding leads, and attending providers.</p>
-        </div>
-        <span class="badge badge-info">{{ users().length }} Account(s)</span>
+  <section class="card users-shell">
+    <header class="users-header">
+      <div>
+        <h2>User &amp; Role Administration</h2>
+        <p class="subtext">Manage hospital CDI specialists, auditors, coding leads, attending providers, and audit logs.</p>
       </div>
+      <span class="badge badge-info">{{ users().length }} Account(s)</span>
+    </header>
 
+    <nav class="admin-tabs" role="tablist" aria-label="User Administration Sections">
+      <button
+        type="button"
+        role="tab"
+        class="admin-tab"
+        [class.active]="activeTab === 'accounts'"
+        [attr.aria-selected]="activeTab === 'accounts'"
+        (click)="setTab('accounts')">
+        <span>Staff Accounts</span>
+        <span class="tab-count">{{ users().length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="admin-tab"
+        [class.active]="activeTab === 'create'"
+        [attr.aria-selected]="activeTab === 'create'"
+        (click)="setTab('create')">
+        <span>+ Create Staff Account</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="admin-tab"
+        [class.active]="activeTab === 'audit-log'"
+        [attr.aria-selected]="activeTab === 'audit-log'"
+        (click)="setTab('audit-log')">
+        <span>HIPAA PHI &amp; Auth Audit Log</span>
+        <span class="tab-count">{{ facade.phiAccessLogs().length }}</span>
+      </button>
+    </nav>
+
+    <div class="tab-content">
       <div class="alert-inline error" *ngIf="errorMsg">{{ errorMsg }}</div>
       <div class="alert-inline ok" *ngIf="statusMsg">{{ statusMsg }}</div>
 
-      <div class="reset-box" *ngIf="resetTargetUser as target">
-        <span>Reset password for <strong>{{ target.username }}</strong>:</span>
-        <input type="password" [(ngModel)]="resetPasswordValue" placeholder="New password (min 8 chars)">
-        <button type="button" class="btn btn-primary" (click)="submitPasswordReset()">Save</button>
-        <button type="button" class="btn btn-secondary" (click)="resetTargetUser = null">Cancel</button>
-      </div>
+      <ng-container *ngIf="activeTab === 'accounts'">
+        <div class="accounts-toolbar">
+          <input
+            type="search"
+            class="search-input"
+            [(ngModel)]="searchTerm"
+            placeholder="Filter by username, name, email, or role...">
+          <button type="button" class="btn btn-primary" (click)="setTab('create')">
+            + New Staff Account
+          </button>
+        </div>
 
-      <div class="table-wrap">
-        <table class="users-table">
-          <thead>
-            <tr>
-              <th>Username</th>
-              <th>Full Name</th>
-              <th>Email</th>
-              <th>Role</th>
-              <th>2FA</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let u of users()">
-              <td><strong>{{ u.username }}</strong></td>
-              <td>{{ u.fullName }}</td>
-              <td>{{ u.email }}</td>
-              <td><span class="badge badge-info">{{ u.role }}</span></td>
-              <td>
-                <span [class]="u.totpEnabled ? 'badge badge-success' : 'badge badge-warn'">
-                  {{ u.totpEnabled ? 'Enabled' : 'Off' }}
-                </span>
-              </td>
-              <td>
-                <span [class]="u.active ? 'badge badge-success' : 'badge badge-danger'">
-                  {{ u.active ? 'Active' : 'Disabled' }}
-                </span>
-              </td>
-              <td class="row-actions">
-                <button type="button" class="btn btn-secondary" (click)="toggleActive(u)">
-                  {{ u.active ? 'Disable' : 'Enable' }}
-                </button>
-                <button type="button" class="btn btn-secondary" (click)="openPasswordReset(u)">
-                  Reset PW
-                </button>
-                <button
-                  *ngIf="u.totpEnabled"
-                  type="button"
-                  class="btn btn-danger"
-                  (click)="reset2FA(u)">
-                  Reset 2FA
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+        <div class="reset-box" *ngIf="resetTargetUser as target">
+          <span>Reset password for <strong>{{ target.username }}</strong>:</span>
+          <input
+            type="password"
+            autocomplete="new-password"
+            [(ngModel)]="resetPasswordValue"
+            placeholder="New password (min 8 chars)">
+          <button type="button" class="btn btn-primary" (click)="submitPasswordReset()">Save</button>
+          <button type="button" class="btn btn-secondary" (click)="resetTargetUser = null">Cancel</button>
+        </div>
 
-    <aside class="card">
-      <h3>Create Staff Account</h3>
-      <form class="create-user-form" (ngSubmit)="createUser()">
-        <div class="field-group">
-          <label for="newUsername">Username</label>
-          <input id="newUsername" name="username" [(ngModel)]="username" required placeholder="e.g. jsmith">
+        <div class="table-wrap">
+          <table class="users-table">
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Full Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>2FA</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let u of filteredUsers()">
+                <td><strong>{{ u.username }}</strong></td>
+                <td>{{ u.fullName || '—' }}</td>
+                <td>{{ u.email }}</td>
+                <td><span class="badge badge-info">{{ u.role }}</span></td>
+                <td>
+                  <span [class]="u.totpEnabled ? 'badge badge-success' : 'badge badge-warn'">
+                    {{ u.totpEnabled ? 'Enabled' : 'Off' }}
+                  </span>
+                </td>
+                <td>
+                  <span [class]="u.active ? 'badge badge-success' : 'badge badge-danger'">
+                    {{ u.active ? 'Active' : 'Disabled' }}
+                  </span>
+                </td>
+                <td class="row-actions">
+                  <button type="button" class="btn btn-secondary" (click)="toggleActive(u)">
+                    {{ u.active ? 'Disable' : 'Enable' }}
+                  </button>
+                  <button type="button" class="btn btn-secondary" (click)="openPasswordReset(u)">
+                    Reset PW
+                  </button>
+                  <button
+                    *ngIf="u.totpEnabled"
+                    type="button"
+                    class="btn btn-danger"
+                    (click)="reset2FA(u)">
+                    Reset 2FA
+                  </button>
+                </td>
+              </tr>
+              <tr *ngIf="filteredUsers().length === 0">
+                <td colspan="7" class="empty-row">No matching staff accounts found.</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <div class="field-group">
-          <label for="newEmail">Email</label>
-          <input id="newEmail" name="email" type="email" [(ngModel)]="email" required placeholder="jsmith@otbeta.com">
-        </div>
-        <div class="field-group">
-          <label for="newFullName">Full Name</label>
-          <input id="newFullName" name="fullName" [(ngModel)]="fullName" placeholder="Dr. Jane Smith">
-        </div>
-        <div class="field-group">
-          <label for="newRole">RBAC Role</label>
-          <select id="newRole" name="role" [(ngModel)]="role">
-            <option *ngFor="let r of roles" [value]="r">{{ r }}</option>
-          </select>
-        </div>
-        <div class="field-group">
-          <label for="newPass">Temporary Password (min 8 chars)</label>
-          <input id="newPass" name="password" type="password" [(ngModel)]="password" required>
-        </div>
-        <button type="submit" class="btn btn-primary">Create User</button>
-      </form>
-    </aside>
-  </div>
+      </ng-container>
 
-  <section class="card">
-    <div class="users-head">
-      <div>
-        <h3>HIPAA PHI &amp; Auth Audit Log</h3>
-        <p class="subtext">Recent chart access, query activity, and authentication events.</p>
-      </div>
-      <button type="button" class="btn btn-secondary" (click)="facade.loadPhiAccessLogs()">Refresh Logs</button>
-    </div>
+      <ng-container *ngIf="activeTab === 'create'">
+        <div class="create-panel">
+          <div class="create-panel-head">
+            <h3>Create Staff Account</h3>
+            <p class="subtext">Provision a new hospital CDI specialist, auditor, coding lead, provider, or administrator.</p>
+          </div>
+          <form class="create-user-form" (ngSubmit)="createUser()" autocomplete="off">
+            <div class="create-form-grid">
+              <div class="field-group">
+                <label for="newUsername">Username</label>
+                <input
+                  id="newUsername"
+                  name="new_staff_username"
+                  autocomplete="off"
+                  [(ngModel)]="username"
+                  required
+                  placeholder="e.g. jsmith">
+              </div>
+              <div class="field-group">
+                <label for="newEmail">Email</label>
+                <input
+                  id="newEmail"
+                  name="new_staff_email"
+                  type="email"
+                  autocomplete="off"
+                  [(ngModel)]="email"
+                  required
+                  placeholder="jsmith@otbeta.com">
+              </div>
+              <div class="field-group">
+                <label for="newFullName">Full Name</label>
+                <input
+                  id="newFullName"
+                  name="new_staff_fullname"
+                  autocomplete="off"
+                  [(ngModel)]="fullName"
+                  placeholder="Dr. Jane Smith">
+              </div>
+              <div class="field-group">
+                <label for="newRole">RBAC Role</label>
+                <select id="newRole" name="new_staff_role" [(ngModel)]="role">
+                  <option *ngFor="let r of roles" [value]="r">{{ r }}</option>
+                </select>
+              </div>
+              <div class="field-group field-full">
+                <label for="newPass">Temporary Password (min 8 chars)</label>
+                <input
+                  id="newPass"
+                  name="new_staff_password"
+                  type="password"
+                  autocomplete="new-password"
+                  [(ngModel)]="password"
+                  required
+                  placeholder="Minimum 8 characters">
+              </div>
+            </div>
+            <div class="create-actions">
+              <button type="submit" class="btn btn-primary">Create User</button>
+              <button type="button" class="btn btn-secondary" (click)="setTab('accounts')">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </ng-container>
 
-    <div class="table-wrap">
-      <table class="users-table">
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>Actor</th>
-            <th>Role</th>
-            <th>Event / Resource</th>
-            <th>Method &amp; Path</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let log of facade.phiAccessLogs()">
-            <td>{{ log.accessedAt | date:'short' }}</td>
-            <td><strong>{{ log.actor }}</strong></td>
-            <td><span class="badge badge-info">{{ log.actorRole }}</span></td>
-            <td>{{ log.resourceType }}</td>
-            <td><code>{{ log.method }} {{ log.path }}</code></td>
-            <td>{{ log.statusCode }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <ng-container *ngIf="activeTab === 'audit-log'">
+        <div class="accounts-toolbar">
+          <p class="subtext">Recent chart access, query activity, and authentication events.</p>
+          <button type="button" class="btn btn-secondary" (click)="facade.loadPhiAccessLogs()">
+            Refresh Logs
+          </button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="users-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Actor</th>
+                <th>Role</th>
+                <th>Event / Resource</th>
+                <th>Method &amp; Path</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let log of facade.phiAccessLogs()">
+                <td>{{ log.accessedAt | date:'short' }}</td>
+                <td><strong>{{ log.actor }}</strong></td>
+                <td><span class="badge badge-info">{{ log.actorRole }}</span></td>
+                <td>{{ log.resourceType }}</td>
+                <td><code>{{ log.method }} {{ log.path }}</code></td>
+                <td>
+                  <span [class]="log.statusCode >= 400 ? 'badge badge-danger' : 'badge badge-success'">
+                    {{ log.statusCode }}
+                  </span>
+                </td>
+              </tr>
+              <tr *ngIf="facade.phiAccessLogs().length === 0">
+                <td colspan="6" class="empty-row">No audit log entries recorded yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ng-container>
     </div>
   </section>
 </div>
