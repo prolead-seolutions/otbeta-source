@@ -107,6 +107,10 @@ export interface RuleEvaluationResult {
   documentationPresent: string[];
   exclusionsTriggered: string[];
   confidenceScore: number;
+  confidenceLabel?: string;
+  documentationState?: string;
+  queryDecisionType?: string;
+  auditTrace?: string[];
   reasonsFired: string[];
   proposedQueryDraft?: PhysicianQuery;
 }
@@ -140,6 +144,8 @@ export interface ClinicalMetrics {
 }
 
 export interface PipelineRunResult {
+  engineVersion?: string;
+  guidelineVersion?: string;
   auditId: string;
   clinicalDataExtractedCount: number;
   providerDocsExtractedCount: number;

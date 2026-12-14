@@ -884,6 +884,52 @@
   color: var(--text-secondary);
 }
 
+.decision-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.35rem;
+}
+
+.decision-chip {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.12rem 0.48rem;
+  border-radius: 4px;
+  background-color: #eef6ff;
+  color: var(--brand-primary);
+  border: 1px solid #c7dff7;
+}
+
+.decision-chip.muted {
+  background-color: #f8fafc;
+  color: var(--text-secondary);
+  border-color: var(--border-color);
+  font-weight: 600;
+}
+
+.audit-trace-details {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.audit-trace-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--brand-primary);
+}
+
+.audit-trace-list {
+  margin: 0.3rem 0 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+}
+
 .ocr-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

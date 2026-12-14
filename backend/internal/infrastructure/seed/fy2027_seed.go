@@ -16,15 +16,14 @@ func SeedFY2027Data(
 	guidelineRepo *gormpersistence.GormGuidelineRepository,
 ) error {
 	existingRules, err := ruleRepo.List(ctx, false)
-	existingRuleIDs := make(map[string]bool, len(existingRules))
+	existingByRuleID := make(map[string]domain.CDIRule, len(existingRules))
 	if err == nil {
 		for _, er := range existingRules {
-			existingRuleIDs[er.RuleID] = true
-			existingRuleIDs[er.ID] = true
+			existingByRuleID[er.RuleID] = er
 		}
 	}
-	for _, r := range defaultRules() {
-		if existingRuleIDs[r.RuleID] || existingRuleIDs[r.ID] {
+	for _, r := range append(defaultRules(), masterDiseasePackRules()...) {
+		if existing, ok := existingByRuleID[r.RuleID]; ok && existing.RuleVersion == r.RuleVersion {
 			continue
 		}
 		rule := r

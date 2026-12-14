@@ -196,8 +196,8 @@ func buildDocxDocumentXML(r *domain.CDIAuditReport) string {
 	if len(r.DocumentationClarifications) == 0 {
 		addPara("No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter.", false, 21, "132238", 100)
 	} else {
-		for _, c := range r.DocumentationClarifications {
-			addPara(cleanGuidelineRef(stripMarkdown(c)), false, 21, "132238", 80)
+		for i, c := range r.DocumentationClarifications {
+			addPara(fmt.Sprintf("%d. %s", i+1, cleanGuidelineRef(stripMarkdown(c))), false, 21, "132238", 80)
 		}
 	}
 
@@ -205,8 +205,8 @@ func buildDocxDocumentXML(r *domain.CDIAuditReport) string {
 	if len(r.PhysicianQueryStatements) == 0 {
 		addPara("Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter.", false, 21, "132238", 100)
 	} else {
-		for _, q := range r.PhysicianQueryStatements {
-			addPara(cleanGuidelineRef(stripMarkdown(q)), false, 21, "132238", 80)
+		for i, q := range r.PhysicianQueryStatements {
+			addPara(fmt.Sprintf("%d. %s", i+1, cleanGuidelineRef(stripMarkdown(q))), false, 21, "132238", 80)
 		}
 	}
 
@@ -295,8 +295,8 @@ func RenderAuditReportPDF(report *domain.CDIAuditReport) ([]byte, error) {
 	if len(report.DocumentationClarifications) == 0 {
 		addPara("No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter.", false, false, 10, 0, 88, 6)
 	} else {
-		for _, c := range report.DocumentationClarifications {
-			addPara(cleanGuidelineRef(stripMarkdown(c)), false, false, 9, 0, 92, 5)
+		for i, c := range report.DocumentationClarifications {
+			addPara(fmt.Sprintf("%d. %s", i+1, cleanGuidelineRef(stripMarkdown(c))), false, false, 9, 0, 92, 5)
 		}
 	}
 	ops = append(ops, pdfOp{kind: "spacer", gap: 4})
@@ -305,8 +305,8 @@ func RenderAuditReportPDF(report *domain.CDIAuditReport) ([]byte, error) {
 	if len(report.PhysicianQueryStatements) == 0 {
 		addPara("Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter.", false, false, 10, 0, 88, 6)
 	} else {
-		for _, q := range report.PhysicianQueryStatements {
-			addPara(cleanGuidelineRef(stripMarkdown(q)), false, false, 9, 0, 92, 5)
+		for i, q := range report.PhysicianQueryStatements {
+			addPara(fmt.Sprintf("%d. %s", i+1, cleanGuidelineRef(stripMarkdown(q))), false, false, 9, 0, 92, 5)
 		}
 	}
 

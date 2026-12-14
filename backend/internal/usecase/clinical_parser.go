@@ -19,6 +19,12 @@ var (
 	rePaO2             = regexp.MustCompile(`(?i)\bpao2\b[^0-9]{0,10}(\d{2,3}(?:\.\d+)?)`)
 	reBMI              = regexp.MustCompile(`(?i)\bbmi\b[^0-9]{0,10}(\d{2}(?:\.\d+)?)`)
 	reWeightLossPct    = regexp.MustCompile(`(?i)(\d{1,2}(?:\.\d+)?)\s*%\s*(?:unintentional\s+)?weight\s+loss`)
+	reHgb              = regexp.MustCompile(`(?i)\b(?:hgb|hemoglobin)\b[^0-9]{0,12}(\d+(?:\.\d+)?)`)
+	reWBC              = regexp.MustCompile(`(?i)\bwbc\b[^0-9]{0,12}(\d+(?:\.\d+)?)`)
+	rePlatelets        = regexp.MustCompile(`(?i)\b(?:plt|platelets?)\b[^0-9]{0,12}([0-9][0-9,]*(?:\.\d+)?)`)
+	reINR              = regexp.MustCompile(`(?i)\binr\b[^0-9]{0,10}(\d+(?:\.\d+)?)`)
+	reSodium           = regexp.MustCompile(`(?i)\b(?:na|sodium)\b[^0-9]{0,10}(\d{3}(?:\.\d+)?)`)
+	rePotassium        = regexp.MustCompile(`(?i)\b(?:k|potassium)\b[^0-9]{0,10}(\d(?:\.\d+)?)`)
 	clauseSplitter     = regexp.MustCompile(`[.;\n]+`)
 	negationIndicators = []string{
 		"no evidence of ",
@@ -40,7 +46,7 @@ func ExtractClinicalMetrics(audit *domain.CDIAudit) domain.ClinicalMetrics {
 	}
 
 	cardiacText := audit.CardiacRespiratory.EchocardiogramEF + " " + audit.PhysicianDocs.DailyProgressNotes + " " + audit.HistoryAndPhysical.HistoryAndPhysical
-	if val, ok := parseFirstFloat(reLVEF, cardiacText); ok {
+	if val, ok := parseFirstFloat(reLVEF, cardiacText); ok && val >= 5 && val <= 85 {
 		m.HasLVEF = true
 		m.LVEFPercent = val
 		switch {
@@ -78,7 +84,7 @@ func ExtractClinicalMetrics(audit *domain.CDIAudit) domain.ClinicalMetrics {
 		}
 	}
 
-	if val, ok := parseFirstFloat(reLactate, audit.LaboratoryResults.Lactate+" "+audit.LaboratoryResults.OtherLabsAndTrends); ok {
+	if val, ok := parseFirstFloat(reLactate, audit.LaboratoryResults.Lactate+" "+audit.LaboratoryResults.OtherLabsAndTrends); ok && val >= 0.2 && val <= 30 {
 		m.HasLactate = true
 		m.Lactate = val
 	}
@@ -103,12 +109,42 @@ func ExtractClinicalMetrics(audit *domain.CDIAudit) domain.ClinicalMetrics {
 	}
 
 	nutrText := audit.Interdisciplinary.NutritionMalnutrition + " " + audit.HistoryAndPhysical.PhysicalExamination
-	if val, ok := parseFirstFloat(reBMI, nutrText); ok {
+	if val, ok := parseFirstFloat(reBMI, nutrText); ok && val >= 10 && val <= 85 {
 		m.HasBMI = true
 		m.BMI = val
 	}
 	if val, ok := parseFirstFloat(reWeightLossPct, nutrText); ok {
 		m.WeightLossPct = val
+	}
+
+	cbcText := audit.LaboratoryResults.CBC + " " + audit.LaboratoryResults.OtherLabsAndTrends + " " + audit.PhysicianDocs.DailyProgressNotes
+	if hgbVals := parseAllFloats(reHgb, cbcText); len(hgbVals) > 0 && hgbVals[0] >= 2 && hgbVals[0] <= 22 {
+		m.HasHgb = true
+		m.Hgb = hgbVals[0]
+		if len(hgbVals) >= 2 && hgbVals[len(hgbVals)-1] >= 2 && hgbVals[len(hgbVals)-1] <= 22 {
+			m.HgbBaseline = hgbVals[len(hgbVals)-1]
+		}
+	}
+	if val, ok := parseFirstFloat(reWBC, cbcText); ok && val >= 0.1 && val <= 200 {
+		m.HasWBC = true
+		m.WBC = val
+	}
+	if val, ok := parseFirstFloat(rePlatelets, cbcText); ok && val >= 5 && val <= 2000 {
+		m.HasPlatelets = true
+		m.Platelets = val
+	}
+	coagText := audit.LaboratoryResults.Coagulation + " " + audit.LaboratoryResults.OtherLabsAndTrends
+	if val, ok := parseFirstFloat(reINR, coagText); ok && val >= 0.5 && val <= 15 {
+		m.HasINR = true
+		m.INR = val
+	}
+	if val, ok := parseFirstFloat(reSodium, renalText); ok && val >= 100 && val <= 180 {
+		m.HasSodium = true
+		m.Sodium = val
+	}
+	if val, ok := parseFirstFloat(rePotassium, renalText); ok && val >= 1.5 && val <= 9.5 {
+		m.HasPotassium = true
+		m.Potassium = val
 	}
 
 	return m
@@ -159,7 +195,10 @@ func isKeywordAffirmedInText(text, keywordLower string) bool {
 		if len(prefix) > 48 {
 			prefix = prefix[len(prefix)-48:]
 		}
-		if hasNegationPrefix(prefix) || strings.Contains(clause, keywordLower+" ruled out") {
+		if hasNegationPrefix(prefix) ||
+			strings.Contains(clause, keywordLower+" ruled out") ||
+			strings.Contains(clause, keywordLower+" negative") ||
+			strings.Contains(clause, keywordLower+" absent") {
 			continue
 		}
 		return true

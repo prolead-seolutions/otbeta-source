@@ -522,3 +522,80 @@ func extractDeterministic(text, mode string) *domain.StructuredExtractionOutput 
 	}
 	return out
 }
+
+// RefineClarificationsAndQueries uses the configured LLM (when not offline) to polish
+// deterministic Documentation Clarifications and Physician Queries against Clinical Indicators
+// while preserving exact 1-to-1 item counts and AHIMA/ACDIS non-leading query phrasing.
+func (a *MultiProviderAIAdapter) RefineClarificationsAndQueries(
+	ctx context.Context,
+	indicators domain.ClinicalIndicatorsSummary,
+	clarifications, queries []string,
+) ([]string, []string, error) {
+	if a.mode == "offline" || a.apiKey == "" || len(clarifications) == 0 || len(queries) == 0 {
+		return clarifications, queries, nil
+	}
+	payloadBytes, _ := json.Marshal(map[string]any{
+		"clinicalIndicators": indicators,
+		"clarifications":     clarifications,
+		"physicianQueries":   queries,
+	})
+	prompt := "You are an AHIMA/ACDIS-certified Clinical Documentation Integrity (CDI) specialist. " +
+		"Given the grounded Clinical Indicators (PHI-redacted) and the deterministic Documentation Clarifications and Physician Queries, " +
+		"refine each clarification and query to be crisp, clinically accurate, and specific to the documented findings and biomarkers. " +
+		"STRICT RULES:\n" +
+		"1. Return ONLY valid JSON: {\"clarifications\": [...], \"physicianQueries\": [...]}.\n" +
+		"2. Keep the EXACT same array lengths as the input (" + fmt.Sprintf("%d", len(clarifications)) + " clarifications, " + fmt.Sprintf("%d", len(queries)) + " queries) in the same 1-to-1 order.\n" +
+		"3. Every physician query MUST be non-leading and follow: \"Based on your clinical judgment and the clinical findings documented above, please clarify ... for this encounter.\"\n" +
+		"4. Never invent lab values, vitals, diagnoses, or dates not present in the input.\n\n" +
+		"Input JSON:\n" + string(payloadBytes)
+
+	raw, err := a.callStructuredLLM(ctx, prompt)
+	if err != nil {
+		return clarifications, queries, err
+	}
+	var parsed struct {
+		Clarifications   []string `json:"clarifications"`
+		PhysicianQueries []string `json:"physicianQueries"`
+	}
+	if err := json.Unmarshal([]byte(cleanJSONResponse(raw)), &parsed); err != nil {
+		return clarifications, queries, err
+	}
+	if len(parsed.Clarifications) != len(clarifications) || len(parsed.PhysicianQueries) != len(queries) {
+		return clarifications, queries, fmt.Errorf("llm clarification/query count mismatch")
+	}
+	allowedNums := extractGroundedNumberSet(string(payloadBytes))
+	for i := range parsed.Clarifications {
+		if strings.TrimSpace(parsed.Clarifications[i]) == "" || !numbersGroundedInSet(parsed.Clarifications[i], allowedNums) {
+			parsed.Clarifications[i] = clarifications[i]
+		}
+	}
+	for i := range parsed.PhysicianQueries {
+		q := strings.TrimSpace(parsed.PhysicianQueries[i])
+		if q == "" || !strings.HasPrefix(strings.ToLower(q), "based on your clinical judgment") || !numbersGroundedInSet(q, allowedNums) {
+			parsed.PhysicianQueries[i] = queries[i]
+		}
+	}
+	return parsed.Clarifications, parsed.PhysicianQueries, nil
+}
+
+var reGroundedNum = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+
+func extractGroundedNumberSet(text string) map[string]bool {
+	out := make(map[string]bool)
+	for _, m := range reGroundedNum.FindAllString(text, -1) {
+		out[m] = true
+	}
+	return out
+}
+
+func numbersGroundedInSet(text string, allowed map[string]bool) bool {
+	for _, m := range reGroundedNum.FindAllString(text, -1) {
+		if len(m) == 1 && !strings.Contains(m, ".") {
+			continue // Allow single-digit stage/list numerals (e.g. stage 3)
+		}
+		if !allowed[m] {
+			return false
+		}
+	}
+	return true
+}

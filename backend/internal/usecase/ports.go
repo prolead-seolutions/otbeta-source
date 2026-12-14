@@ -78,6 +78,12 @@ type ClinicalImageOCRProvider interface {
 	ExtractChartFromImage(ctx context.Context, imageBytes []byte, mimeType string) (string, error)
 }
 
+// ClinicalReportClarificationRefiner is an optional capability for LLM providers to refine
+// deterministic Documentation Clarifications and Physician Queries against Clinical Indicators.
+type ClinicalReportClarificationRefiner interface {
+	RefineClarificationsAndQueries(ctx context.Context, indicators domain.ClinicalIndicatorsSummary, clarifications, queries []string) ([]string, []string, error)
+}
+
 // UserRepository persists authenticated CDI platform users and superusers.
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error

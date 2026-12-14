@@ -796,16 +796,16 @@
 
         <div class="report-section-block" *ngIf="rep.documentationClarifications?.length">
           <h4 class="report-section-heading">Documentation Clarification</h4>
-          <ul class="report-bullet-list">
+          <ol class="report-bullet-list">
             <li *ngFor="let item of rep.documentationClarifications">{{ item }}</li>
-          </ul>
+          </ol>
         </div>
 
         <div class="report-section-block" *ngIf="rep.physicianQueryStatements?.length">
           <h4 class="report-section-heading">Physician Query</h4>
-          <ul class="report-bullet-list">
+          <ol class="report-bullet-list">
             <li *ngFor="let stmt of rep.physicianQueryStatements">{{ stmt }}</li>
-          </ul>
+          </ol>
         </div>
       </div>
     </div>
@@ -851,12 +851,23 @@
             <span [class]="outcomeBadgeClass(ev.outcome)">{{ ev.outcome }}</span>
           </div>
           <p class="eval-guideline">{{ ev.guidelineSource }} | v{{ ev.ruleVersion }}</p>
+          <div class="decision-meta-row" *ngIf="ev.queryDecisionType || ev.documentationState">
+            <span class="decision-chip" *ngIf="ev.queryDecisionType">{{ ev.queryDecisionType }}</span>
+            <span class="decision-chip muted" *ngIf="ev.documentationState">{{ ev.documentationState }}</span>
+            <span class="decision-chip muted" *ngIf="ev.confidenceLabel">Confidence: {{ ev.confidenceLabel }}</span>
+          </div>
           <p class="eval-gap">{{ ev.documentationGap }}</p>
           <div class="evidence-list" *ngIf="ev.supportingMatches.length > 0">
             <span class="evidence-tag" *ngFor="let m of ev.supportingMatches">
               {{ m.source }}: {{ m.indicator }}
             </span>
           </div>
+          <details class="audit-trace-details" *ngIf="ev.auditTrace?.length">
+            <summary>Decision Audit Trace ({{ ev.auditTrace?.length }} steps)</summary>
+            <ol class="audit-trace-list">
+              <li *ngFor="let step of ev.auditTrace">{{ step }}</li>
+            </ol>
+          </details>
           <div class="eval-footer" *ngIf="ev.proposedQueryDraft">
             <button type="button" class="btn btn-secondary" (click)="openQueryReview()">
               Inspect Query in Compliance Queue

@@ -60,6 +60,7 @@ func (e *CDIEngine) RunPipeline(
 		return orderedRules[i].RuleID < orderedRules[j].RuleID
 	})
 
+	firedFamilies := make(map[string]bool)
 	for _, rule := range orderedRules {
 		if !rule.Active {
 			continue
@@ -69,8 +70,20 @@ func (e *CDIEngine) RunPipeline(
 			continue
 		}
 
+		// Cross-family consolidation: suppress broader/redundant family when a more specific family already fired
+		if eval.Outcome == domain.OutcomeQueryCandidate || eval.Outcome == domain.OutcomeManualReview {
+			if superseding, ok := familySupersededBy[rule.ClinicalFamily]; ok && firedFamilies[superseding] {
+				eval.Outcome = domain.OutcomeSuppressed
+				eval.QueryDecisionType = "SUPPRESSED"
+				eval.DocumentationGap = fmt.Sprintf("Query consolidated/suppressed because %s already covers this clinical condition.", superseding)
+				eval.ReasonsFired = append(eval.ReasonsFired, eval.DocumentationGap)
+				eval.AuditTrace = append(eval.AuditTrace, "consolidation: suppressed by "+superseding)
+			}
+		}
+
 		// Stage 10 & 11: Query Generation & Compliance Firewall Validation
 		if eval.Outcome == domain.OutcomeQueryCandidate || eval.Outcome == domain.OutcomeManualReview {
+			firedFamilies[rule.ClinicalFamily] = true
 			draft := e.buildQueryDraft(audit, rule, eval, metrics)
 			check := e.firewall.CheckQuery(draft, eval, append(existingQueries, generatedQueries...))
 			draft.ComplianceResult = check
@@ -79,13 +92,17 @@ func (e *CDIEngine) RunPipeline(
 				draft.Status = domain.QueryStatusComplianceBlocked
 				complianceBlockedCount++
 				eval.Outcome = domain.OutcomeSuppressed
+				eval.QueryDecisionType = "COMPLIANCE_BLOCK"
 				eval.ReasonsFired = append(eval.ReasonsFired, "Compliance firewall blocked generated query")
+				eval.AuditTrace = append(eval.AuditTrace, "compliance_firewall: BLOCKED")
 			} else if eval.Outcome == domain.OutcomeManualReview || check.FirewallDecision == domain.FirewallManualReview {
 				draft.Status = domain.QueryStatusPendingCDIReview
 				manualReviewCount++
+				eval.AuditTrace = append(eval.AuditTrace, "compliance_firewall: PASS -> pending_cdi_review (manual_review)")
 			} else {
 				draft.Status = domain.QueryStatusPendingCDIReview
 				queryCandidateCount++
+				eval.AuditTrace = append(eval.AuditTrace, "compliance_firewall: PASS -> pending_cdi_review")
 			}
 			eval.ProposedQueryDraft = &draft
 			if draft.Status != domain.QueryStatusSuppressed {
@@ -97,6 +114,8 @@ func (e *CDIEngine) RunPipeline(
 	}
 
 	return domain.PipelineRunResult{
+		EngineVersion:              "CDI_RULES_FY2027_1.0",
+		GuidelineVersion:           "FY2027",
 		AuditID:                    audit.ID,
 		ClinicalDataExtractedCount: len(clinicalSnippets),
 		ProviderDocsExtractedCount: len(providerSnippets),
@@ -124,12 +143,22 @@ func (e *CDIEngine) evaluateRule(
 	var triggerMatches []domain.EvidenceMatch
 	if rule.TriggerInEvidenceOnly {
 		triggerMatches = findAffirmedMatches(clinicalSnippets, rule.TriggerKeywords)
+	} else if rule.GapType == domain.GapSpecificity {
+		// FY 2027 Sec. I.B.14: Specificity rules only fire when the diagnosis is affirmed in provider documentation.
+		triggerMatches = findAffirmedMatches(providerSnippets, rule.TriggerKeywords)
 	} else {
 		allSnippets := append([]domain.ClinicalSourceSnippet{}, providerSnippets...)
 		allSnippets = append(allSnippets, clinicalSnippets...)
 		triggerMatches = findAffirmedMatches(allSnippets, rule.TriggerKeywords)
 	}
 
+	if len(triggerMatches) == 0 {
+		catLower := strings.ToLower(rule.ClinicalCategory)
+		if (strings.Contains(catLower, "hyponatremia") && metrics.HasSodium && metrics.Sodium < 130) ||
+			(strings.Contains(catLower, "hyperkalemia") && metrics.HasPotassium && metrics.Potassium >= 5.5) {
+			triggerMatches = quantitativeMatchesForRule(rule, metrics)
+		}
+	}
 	if len(triggerMatches) == 0 {
 		return nil // Rule not triggered on this chart
 	}
@@ -154,6 +183,7 @@ func (e *CDIEngine) evaluateRule(
 		append(append([]domain.ClinicalSourceSnippet{}, providerSnippets...), clinicalSnippets...),
 		rule.ContradictoryIndicators,
 	)
+	contradictMatches = append(contradictMatches, quantitativeContradictionsForRule(rule, docPresent, metrics)...)
 
 	// Add clinician-validation contradictory field directly if populated
 	if strings.TrimSpace(audit.ClinicalValidation.ContradictoryFindings) != "" {
@@ -177,24 +207,42 @@ func (e *CDIEngine) evaluateRule(
 	outcome := domain.OutcomeNoQuery
 	gapDesc := "Documentation appears complete for rule criteria."
 	confidence := 0.90
+	docState := "DOCUMENTED_COMPLETE"
+	decisionType := "NO_QUERY"
+	trace := []string{
+		fmt.Sprintf("candidate_detected: %s (%d trigger match(es))", rule.RuleID, len(triggerMatches)),
+		fmt.Sprintf("provider_documentation: %d match(es)", len(docMatches)),
+		fmt.Sprintf("clinical_support: %d indicator(s), %d contradiction(s)", len(allSupporting), len(contradictMatches)),
+	}
 
 	if len(exclusionLabels) > 0 {
 		outcome = domain.OutcomeSuppressed
+		docState = "DOCUMENTED_COMPLETE"
+		decisionType = "SUPPRESSED"
 		gapDesc = "Query suppressed by exclusion criteria: " + strings.Join(exclusionLabels, ", ")
 		reasons = append(reasons, gapDesc)
+		trace = append(trace, "suppression: excluded ("+strings.Join(exclusionLabels, ", ")+")")
 	} else if hasActiveDuplicate(existingQueries, rule.RuleID, rule.ClinicalFamily) {
 		outcome = domain.OutcomeSuppressed
+		decisionType = "SUPPRESSED"
 		gapDesc = "Query suppressed because an open or answered query already exists for this rule or condition family."
 		reasons = append(reasons, gapDesc)
+		trace = append(trace, "suppression: duplicate active/answered query in family "+rule.ClinicalFamily)
 	} else if len(rule.DocumentationRequired) > 0 && len(docMatches) > 0 && len(contradictMatches) == 0 {
 		outcome = domain.OutcomeNoQuery
+		docState = "DOCUMENTED_COMPLETE"
+		decisionType = "NO_QUERY"
 		gapDesc = "Required specificity/clarification already documented by provider."
 		reasons = append(reasons, "Complete documentation found: "+strings.Join(docPresent, "; "))
+		trace = append(trace, "specificity_check: complete -> NO_QUERY")
 	} else if len(contradictMatches) > 0 {
 		outcome = domain.OutcomeManualReview
+		docState = "DOCUMENTED_CONFLICTING"
+		decisionType = "MANUAL_CDI_REVIEW"
 		gapDesc = fmt.Sprintf("Contradictory evidence detected for %s; CDI manual review required before querying.", rule.ClinicalCategory)
 		reasons = append(reasons, "Conflicting documentation/indicators detected")
 		confidence = 0.62
+		trace = append(trace, "conflict_check: contradiction detected -> MANUAL_CDI_REVIEW")
 	} else {
 		threshold := rule.QueryThreshold
 		if threshold <= 0 {
@@ -202,14 +250,19 @@ func (e *CDIEngine) evaluateRule(
 		}
 		if len(rule.RequiredIndicators) > 0 && len(reqMatches) < threshold && len(allSupporting) < threshold {
 			outcome = domain.OutcomeNoQuery
+			docState = "INSUFFICIENT_EVIDENCE"
+			decisionType = "NO_QUERY"
 			gapDesc = "Insufficient supporting clinical indicators to meet compliant query threshold."
 			reasons = append(reasons, fmt.Sprintf("Found %d indicator(s); threshold is %d", len(allSupporting), threshold))
 			confidence = 0.45
+			trace = append(trace, fmt.Sprintf("threshold_check: %d < %d -> NO_QUERY", len(allSupporting), threshold))
 		} else {
 			outcome = domain.OutcomeQueryCandidate
 			gapDesc = buildGapDescription(rule, triggerMatches)
 			reasons = append(reasons, fmt.Sprintf("Documentation gap (%s) supported by %d clinical indicator(s)", rule.GapType, len(allSupporting)))
 			confidence = computeConfidence(len(allSupporting), len(contradictMatches))
+			docState, decisionType = classifyGapDecision(rule.GapType)
+			trace = append(trace, fmt.Sprintf("query_decision: %s (%s)", decisionType, docState))
 		}
 	}
 
@@ -229,6 +282,10 @@ func (e *CDIEngine) evaluateRule(
 		DocumentationPresent: docPresent,
 		ExclusionsTriggered:  exclusionLabels,
 		ConfidenceScore:      confidence,
+		ConfidenceLabel:      confidenceLabel(confidence),
+		DocumentationState:   docState,
+		QueryDecisionType:    decisionType,
+		AuditTrace:           trace,
 		ReasonsFired:         reasons,
 	}
 }
@@ -451,6 +508,49 @@ func quantitativeMatchesForRule(rule domain.CDIRule, m domain.ClinicalMetrics) [
 			Source:    "Parsed Nutrition Assessment",
 			Excerpt:   fmt.Sprintf("BMI %.1f, weight loss %.1f%%", m.BMI, m.WeightLossPct),
 		})
+	case strings.Contains(cat, "hyponatremia") && m.HasSodium && m.Sodium < 135:
+		out = append(out, domain.EvidenceMatch{
+			Indicator: fmt.Sprintf("Hyponatremia Threshold (Na %.0f mEq/L < 135)", m.Sodium),
+			Source:    "Parsed CMP/BMP",
+			Excerpt:   fmt.Sprintf("Na %.0f mEq/L", m.Sodium),
+		})
+	case strings.Contains(cat, "hyperkalemia") && m.HasPotassium && m.Potassium >= 5.5:
+		out = append(out, domain.EvidenceMatch{
+			Indicator: fmt.Sprintf("Hyperkalemia Threshold (K %.1f mEq/L >= 5.5)", m.Potassium),
+			Source:    "Parsed CMP/BMP",
+			Excerpt:   fmt.Sprintf("K %.1f mEq/L", m.Potassium),
+		})
+	}
+	return out
+}
+
+func quantitativeContradictionsForRule(rule domain.CDIRule, docPresent []string, m domain.ClinicalMetrics) []domain.EvidenceMatch {
+	var out []domain.EvidenceMatch
+	cat := strings.ToLower(rule.ClinicalCategory)
+	joinedDocs := strings.ToLower(strings.Join(docPresent, " "))
+
+	if strings.Contains(cat, "heart failure") && m.HasLVEF {
+		if (strings.Contains(joinedDocs, "systolic") || strings.Contains(joinedDocs, "hfref")) && m.LVEFPercent >= 50 {
+			out = append(out, domain.EvidenceMatch{
+				Indicator: fmt.Sprintf("Documented systolic HF/HFrEF conflicts with preserved LVEF %.0f%%", m.LVEFPercent),
+				Source:    "Parsed Echocardiogram",
+				Excerpt:   fmt.Sprintf("LVEF %.0f%% (>= 50%%)", m.LVEFPercent),
+			})
+		}
+		if (strings.Contains(joinedDocs, "diastolic") || strings.Contains(joinedDocs, "hfpef")) && m.LVEFPercent <= 40 {
+			out = append(out, domain.EvidenceMatch{
+				Indicator: fmt.Sprintf("Documented diastolic HF/HFpEF conflicts with reduced LVEF %.0f%%", m.LVEFPercent),
+				Source:    "Parsed Echocardiogram",
+				Excerpt:   fmt.Sprintf("LVEF %.0f%% (<= 40%%)", m.LVEFPercent),
+			})
+		}
+	}
+	if strings.Contains(cat, "malnutrition") && m.HasBMI && m.BMI >= 25 && m.WeightLossPct == 0 {
+		out = append(out, domain.EvidenceMatch{
+			Indicator: fmt.Sprintf("Documented malnutrition with BMI %.1f (>= 25) and no documented weight loss", m.BMI),
+			Source:    "Clinical Validation",
+			Excerpt:   fmt.Sprintf("BMI %.1f", m.BMI),
+		})
 	}
 	return out
 }
@@ -494,12 +594,44 @@ func buildGapDescription(rule domain.CDIRule, triggers []domain.EvidenceMatch) s
 	if len(examples) > 3 {
 		examples = examples[:3]
 	}
-	if len(examples) == 0 {
-		return fmt.Sprintf("%s (%s): %s detected via %s lacks required clinical specificity.",
-			rule.RuleName, rule.GapType, rule.ClinicalCategory, triggers[0].Source)
+	src := "chart documentation"
+	if len(triggers) > 0 && strings.TrimSpace(triggers[0].Source) != "" {
+		src = triggers[0].Source
 	}
-	return fmt.Sprintf("%s (%s): %s detected via %s without required specificity (e.g., %s).",
-		rule.RuleName, rule.GapType, rule.ClinicalCategory, triggers[0].Source, strings.Join(examples, ", "))
+	if len(examples) == 0 {
+		return fmt.Sprintf("%s (%s): Clinical indicators identified in %s; provider documentation evaluated for required specificity.",
+			rule.RuleName, rule.GapType, src)
+	}
+	return fmt.Sprintf("%s (%s): Clinical indicators identified in %s without required specificity/clarification (e.g., %s).",
+		rule.RuleName, rule.GapType, src, strings.Join(examples, ", "))
+}
+
+func classifyGapDecision(gapType domain.GapType) (string, string) {
+	switch gapType {
+	case domain.GapSpecificity:
+		return "DOCUMENTED_NONSPECIFIC", "QUERY_SPECIFICITY"
+	case domain.GapMissingDiagnosis:
+		return "CLINICALLY_INDICATED_NOT_DOCUMENTED", "QUERY_DIAGNOSIS_CLARIFICATION"
+	case domain.GapCausality:
+		return "DOCUMENTED_CLINICALLY_UNCLEAR", "QUERY_CAUSALITY"
+	case domain.GapClinicalValidation:
+		return "DOCUMENTED_CLINICALLY_UNCLEAR", "QUERY_CLINICAL_VALIDATION"
+	case domain.GapConflictingDoc:
+		return "DOCUMENTED_CONFLICTING", "QUERY_CONFLICT"
+	default:
+		return "DOCUMENTED_NONSPECIFIC", "QUERY_SPECIFICITY"
+	}
+}
+
+func confidenceLabel(score float64) string {
+	switch {
+	case score >= 0.80:
+		return "high"
+	case score >= 0.60:
+		return "moderate"
+	default:
+		return "low"
+	}
 }
 
 func computeConfidence(supportingCount, contradictCount int) float64 {
@@ -519,6 +651,13 @@ func truncateText(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen] + "..."
+}
+
+var familySupersededBy = map[string]string{
+	"Shock":               "SepticShock",
+	"AKI":                 "AKIonCKD",
+	"CKD":                 "AKIonCKD",
+	"AlteredMentalStatus": "Encephalopathy",
 }
 
 func priorityRank(p domain.Priority) int {

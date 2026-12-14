@@ -100,6 +100,10 @@ type RuleEvaluationResult struct {
 	DocumentationPresent   []string        `json:"documentationPresent"`
 	ExclusionsTriggered    []string        `json:"exclusionsTriggered"`
 	ConfidenceScore        float64         `json:"confidenceScore"`
+	ConfidenceLabel        string          `json:"confidenceLabel,omitempty"`
+	DocumentationState     string          `json:"documentationState,omitempty"`
+	QueryDecisionType      string          `json:"queryDecisionType,omitempty"`
+	AuditTrace             []string        `json:"auditTrace,omitempty"`
 	ReasonsFired           []string        `json:"reasonsFired"`
 	ProposedQueryDraft     *PhysicianQuery `json:"proposedQueryDraft,omitempty"`
 }
@@ -132,10 +136,25 @@ type ClinicalMetrics struct {
 	HasBMI             bool    `json:"hasBmi"`
 	BMI                float64 `json:"bmi,omitempty"`
 	WeightLossPct      float64 `json:"weightLossPct,omitempty"`
+	HasHgb             bool    `json:"hasHgb,omitempty"`
+	Hgb                float64 `json:"hgb,omitempty"`
+	HgbBaseline        float64 `json:"hgbBaseline,omitempty"`
+	HasWBC             bool    `json:"hasWbc,omitempty"`
+	WBC                float64 `json:"wbc,omitempty"`
+	HasPlatelets       bool    `json:"hasPlatelets,omitempty"`
+	Platelets          float64 `json:"platelets,omitempty"`
+	HasINR             bool    `json:"hasInr,omitempty"`
+	INR                float64 `json:"inr,omitempty"`
+	HasSodium          bool    `json:"hasSodium,omitempty"`
+	Sodium             float64 `json:"sodium,omitempty"`
+	HasPotassium       bool    `json:"hasPotassium,omitempty"`
+	Potassium          float64 `json:"potassium,omitempty"`
 }
 
 // PipelineRunResult captures all 11 stages of the CDI Automation Pipeline.
 type PipelineRunResult struct {
+	EngineVersion              string                 `json:"engineVersion,omitempty"`
+	GuidelineVersion           string                 `json:"guidelineVersion,omitempty"`
 	AuditID                    string                 `json:"auditId"`
 	ClinicalDataExtractedCount int                    `json:"clinicalDataExtractedCount"`
 	ProviderDocsExtractedCount int                    `json:"providerDocsExtractedCount"`

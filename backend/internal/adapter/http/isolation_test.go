@@ -67,7 +67,7 @@ func TestJWTUserIDAndStrictAdminIsolation(t *testing.T) {
 		},
 	}
 	auditUC := usecase.NewAuditUsecase(repo, nil, nil, nil, nil, nil)
-	h := NewHandler(auditUC, nil, nil, nil, nil, nil, nil, "jwt", secret)
+	h := NewHandler(auditUC, nil, nil, nil, nil, nil, "jwt", secret)
 
 	// Even as ADMIN (usr_admin_1), ListAudits must only return aud_u1
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits", nil)

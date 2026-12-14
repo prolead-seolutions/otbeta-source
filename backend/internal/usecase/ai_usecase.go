@@ -352,31 +352,54 @@ func (u *AIAnalysisUsecase) GenerateAuditReport(ctx context.Context, auditID str
 		})
 	}
 
+	indicators := buildClinicalIndicatorsSummary(audit)
+	var answeredNotes []string
+	for _, q := range queries {
+		if q.Status == domain.QueryStatusAnswered && strings.TrimSpace(q.ProviderResponse) != "" {
+			answeredNotes = append(answeredNotes, fmt.Sprintf("Provider Query Response (%s): %s", q.RuleID, strings.TrimSpace(q.ProviderResponse)))
+		}
+	}
+	if len(answeredNotes) > 0 {
+		if indicators.AdditionalClinicalFindings == "Not documented in medical record." {
+			indicators.AdditionalClinicalFindings = strings.Join(answeredNotes, "; ")
+		} else {
+			indicators.AdditionalClinicalFindings += "; " + strings.Join(answeredNotes, "; ")
+		}
+	}
+
+	clarifications, queryStmts := buildClarificationAndQueryPairs(audit, pipeline.Evaluations, codingReport.Issues, queries, pipeline.ClinicalMetrics)
+	if refiner, ok := u.aiProvider.(ClinicalReportClarificationRefiner); ok {
+		if refC, refQ, err := refiner.RefineClarificationsAndQueries(ctx, indicators, clarifications, queryStmts); err == nil {
+			clarifications = refC
+			queryStmts = refQ
+		}
+	}
+
 	report := domain.CDIAuditReport{
-		ReportID:                 generateID("rpt"),
-		AuditID:                  audit.ID,
-		EncounterID:              audit.Demographics.EncounterID,
-		PatientMRN:               audit.Demographics.PatientMRN,
-		AdmissionDate:            audit.Demographics.AdmissionDate,
-		DischargeDate:            audit.Demographics.DischargeDate,
-		PatientStatus:            audit.Demographics.PatientStatus,
-		Auditor:                  audit.AuditInfo.Auditor,
-		ReviewDate:               audit.AuditInfo.ReviewDate,
-		ProposedPrincipalICD10CM: audit.CodingAudit.ProposedPrincipalICD10CM,
-		WorkingMSDRG:             audit.CodingAudit.WorkingMSDRG,
-		FinalMSDRG:               audit.CodingAudit.FinalMSDRG,
-		SOIROM:                   audit.CodingAudit.SOIROM,
-		SecondaryICD10AndPOA:     audit.CodingAudit.SecondaryICD10AndPOA,
-		ProviderMode:             u.aiProvider.ProviderMode(),
-		GuidelineCycle:           "FY 2027 ICD-10-CM (Oct 1, 2026 - Sep 30, 2027)",
-		ClinicalMetrics:          pipeline.ClinicalMetrics,
-		IdentifiedGaps:           gaps,
-		QueryGovernanceSummary:   qSummary,
-		CodingValidation:         codingReport,
+		ReportID:                    generateID("rpt"),
+		AuditID:                     audit.ID,
+		EncounterID:                 audit.Demographics.EncounterID,
+		PatientMRN:                  audit.Demographics.PatientMRN,
+		AdmissionDate:               audit.Demographics.AdmissionDate,
+		DischargeDate:               audit.Demographics.DischargeDate,
+		PatientStatus:               audit.Demographics.PatientStatus,
+		Auditor:                     audit.AuditInfo.Auditor,
+		ReviewDate:                  audit.AuditInfo.ReviewDate,
+		ProposedPrincipalICD10CM:    audit.CodingAudit.ProposedPrincipalICD10CM,
+		WorkingMSDRG:                audit.CodingAudit.WorkingMSDRG,
+		FinalMSDRG:                  audit.CodingAudit.FinalMSDRG,
+		SOIROM:                      audit.CodingAudit.SOIROM,
+		SecondaryICD10AndPOA:        audit.CodingAudit.SecondaryICD10AndPOA,
+		ProviderMode:                u.aiProvider.ProviderMode(),
+		GuidelineCycle:              "FY 2027 ICD-10-CM (Oct 1, 2026 - Sep 30, 2027)",
+		ClinicalMetrics:             pipeline.ClinicalMetrics,
+		IdentifiedGaps:              gaps,
+		QueryGovernanceSummary:      qSummary,
+		CodingValidation:            codingReport,
 		GeneratedAt:                 time.Now().UTC(),
-		ClinicalIndicators:          buildClinicalIndicatorsSummary(audit),
-		DocumentationClarifications: buildDocumentationClarifications(gaps, codingReport.Issues),
-		PhysicianQueryStatements:    buildPhysicianQueryStatements(queries, gaps),
+		ClinicalIndicators:          indicators,
+		DocumentationClarifications: clarifications,
+		PhysicianQueryStatements:    queryStmts,
 	}
 
 	narrative, err := u.aiProvider.SynthesizeReportNarrative(ctx, report)
@@ -490,19 +513,36 @@ func extractVitalSignsFromAudit(audit *domain.CDIAudit) string {
 		{"Progress Notes", audit.PhysicianDocs.DailyProgressNotes},
 		{"Oxygen/Respiratory", audit.CardiacRespiratory.OxygenRequirements},
 	}
-	keywords := []string{"bp ", "bp:", "blood pressure", "hr ", "hr:", "heart rate", "rr ", "rr:", "temp", "spo2", "o2 sat", "saturation", "bmi", "vitals", "mmhg", "bpm", "fever"}
+	keywords := []string{"bp ", "bp:", "blood pressure", "hr ", "hr:", "heart rate", "rr ", "rr:", "temp", "spo2", "o2 sat", "saturation", "bmi", "vitals", "mmhg", "bpm", "afebrile", "febrile", "fever"}
 	var matched []string
+	seen := map[string]bool{}
 	for _, c := range candidates {
 		text := strings.TrimSpace(c[1])
 		if text == "" {
 			continue
 		}
-		lower := strings.ToLower(text)
-		for _, kw := range keywords {
-			if strings.Contains(lower, kw) {
-				matched = append(matched, c[0]+": "+text)
-				break
+		clauses := strings.FieldsFunc(text, func(r rune) bool {
+			return r == '\n' || r == ';' || r == '.'
+		})
+		var clauseMatches []string
+		for _, cl := range clauses {
+			trimmed := strings.TrimSpace(cl)
+			if trimmed == "" {
+				continue
 			}
+			lower := strings.ToLower(trimmed)
+			for _, kw := range keywords {
+				if strings.Contains(lower, kw) {
+					if !seen[lower] {
+						seen[lower] = true
+						clauseMatches = append(clauseMatches, trimmed)
+					}
+					break
+				}
+			}
+		}
+		if len(clauseMatches) > 0 {
+			matched = append(matched, c[0]+": "+strings.Join(clauseMatches, ", "))
 		}
 	}
 	if len(matched) == 0 {
@@ -588,6 +628,12 @@ func buildClinicalIndicatorsSummary(audit *domain.CDIAudit) domain.ClinicalIndic
 	}, notDoc)
 
 	addl := joinNonEmptyLabeled([][2]string{
+		{"Admitting Diagnosis", audit.Diagnoses.AdmittingDiagnosis},
+		{"Principal Diagnosis", audit.Diagnoses.PrincipalDiagnosis},
+		{"Secondary Diagnoses", audit.Diagnoses.SecondaryDiagnoses},
+		{"Differential Diagnoses", audit.Diagnoses.DifferentialDiagnoses},
+		{"Discharge Diagnoses", audit.Diagnoses.DischargeDiagnoses},
+		{"Uncertain/Conflicting Diagnoses", audit.Diagnoses.UncertainOrConflictingDiag},
 		{"ED Chief Complaint", audit.EmergencyDepartment.ChiefComplaint},
 		{"ED Notes", audit.EmergencyDepartment.EDNotes},
 		{"ED Diagnoses", audit.EmergencyDepartment.EDDiagnoses},
@@ -595,13 +641,27 @@ func buildClinicalIndicatorsSummary(audit *domain.CDIAudit) domain.ClinicalIndic
 		{"Wound Care/Pressure Injury", audit.Interdisciplinary.WoundCarePressureUlc},
 		{"PT/OT/Speech", audit.Interdisciplinary.PTOTSpeechTherapy},
 		{"Contradictory Findings", audit.ClinicalValidation.ContradictoryFindings},
-		{"Uncertain/Conflicting Diagnoses", audit.Diagnoses.UncertainOrConflictingDiag},
+		{"Auditor Notes", audit.AuditInfo.AuditorNotes},
 	}, notDoc)
 
+	dateTag := strings.TrimSpace(audit.Demographics.AdmissionDate)
+	if dateTag == "" {
+		dateTag = strings.TrimSpace(audit.AuditInfo.ReviewDate)
+	}
+	appendDateContext := func(val string) string {
+		if val == notDoc || dateTag == "" {
+			return val
+		}
+		if strings.Contains(val, dateTag) {
+			return val
+		}
+		return val + " (Encounter Date: " + dateTag + ")"
+	}
+
 	return domain.ClinicalIndicatorsSummary{
-		HistoryAndPhysical:         hp,
-		PhysicianProgressNotes:     prog,
-		LaboratoryFindings:         labs,
+		HistoryAndPhysical:         appendDateContext(hp),
+		PhysicianProgressNotes:     appendDateContext(prog),
+		LaboratoryFindings:         appendDateContext(labs),
 		VitalSigns:                 vitals,
 		DiagnosticStudies:          diag,
 		PhysicalExamination:        pe,
@@ -610,76 +670,181 @@ func buildClinicalIndicatorsSummary(audit *domain.CDIAudit) domain.ClinicalIndic
 	}
 }
 
-func buildDocumentationClarifications(gaps []domain.ReportGapItem, codingIssues []domain.CodingValidationIssue) []string {
-	var out []string
-	for _, g := range gaps {
-		if g.Outcome == domain.OutcomeNoQuery {
-			continue
-		}
-		gap := strings.TrimSpace(g.DocumentationGap)
-		name := strings.TrimSpace(g.RuleName)
-		if name != "" && gap != "" {
-			out = append(out, fmt.Sprintf("%s: %s", name, gap))
-		} else if gap != "" {
-			out = append(out, gap)
-		} else if name != "" {
-			out = append(out, name)
-		}
-	}
-	for _, iss := range codingIssues {
-		msg := strings.TrimSpace(iss.Message)
-		if msg != "" {
-			out = append(out, msg)
+func formatClinicalGapForReport(ruleName, rawGap string) string {
+	s := cleanGapText(ruleName, rawGap)
+	const marker = "without required "
+	if idx := strings.Index(s, marker); idx != -1 {
+		prefix := s[:idx]
+		rest := s[idx+len(marker):]
+		if docIdx := strings.Index(rest, " documentation"); docIdx != -1 {
+			opts := strings.Split(rest[:docIdx], "/")
+			if len(opts) > 3 {
+				opts = opts[:3]
+			}
+			tail := rest[docIdx+len(" documentation"):]
+			s = prefix + "without required specificity (e.g., " + strings.Join(opts, ", ") + ")" + tail
 		}
 	}
-	if len(out) == 0 {
-		return []string{"No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter."}
-	}
-	return out
+	return strings.TrimSpace(cleanGuidelineRef(s))
 }
 
-func buildPhysicianQueryStatements(queries []domain.PhysicianQuery, gaps []domain.ReportGapItem) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, q := range queries {
-		qText := strings.TrimSpace(q.NonleadingQueryText)
-		if strings.HasPrefix(strings.ToLower(qText), "based on your clinical judgment") {
-			if !seen[qText] {
-				seen[qText] = true
-				out = append(out, qText)
-			}
+func biomarkerEvidenceForRule(ruleID string, m domain.ClinicalMetrics) string {
+	id := strings.ToUpper(strings.TrimSpace(ruleID))
+	var parts []string
+	if strings.Contains(id, "HF") && m.HasLVEF {
+		parts = append(parts, fmt.Sprintf("LVEF %.0f%% (%s)", m.LVEFPercent, m.HFPhenotypeHint))
+	}
+	if strings.Contains(id, "AKI") && m.IsAKIByKDIGO {
+		parts = append(parts, fmt.Sprintf("Creatinine %.2f vs baseline %.2f mg/dL (+%.2f)", m.CreatinineCurrent, m.CreatinineBaseline, m.CreatinineDelta))
+	}
+	if strings.Contains(id, "SEPSIS") && m.HasLactate {
+		parts = append(parts, fmt.Sprintf("Lactate %.2f mmol/L", m.Lactate))
+	}
+	if strings.Contains(id, "SEPSIS") && m.HasWBC {
+		parts = append(parts, fmt.Sprintf("WBC %.1f", m.WBC))
+	}
+	if (strings.Contains(id, "SEPSIS") || strings.Contains(id, "COAG") || strings.Contains(id, "THROMBO")) && m.HasPlatelets {
+		parts = append(parts, fmt.Sprintf("Platelets %.0f", m.Platelets))
+	}
+	if (strings.Contains(id, "COAG") || strings.Contains(id, "SEPSIS")) && m.HasINR {
+		parts = append(parts, fmt.Sprintf("INR %.2f", m.INR))
+	}
+	if (strings.Contains(id, "ANEMIA") || strings.Contains(id, "HEME")) && m.HasHgb {
+		if m.HgbBaseline > 0 && m.HgbBaseline != m.Hgb {
+			parts = append(parts, fmt.Sprintf("Hgb %.1f (baseline %.1f g/dL)", m.Hgb, m.HgbBaseline))
+		} else {
+			parts = append(parts, fmt.Sprintf("Hgb %.1f g/dL", m.Hgb))
+		}
+	}
+	if (strings.Contains(id, "RESP") || strings.Contains(id, "ARF")) && m.HasABG {
+		parts = append(parts, fmt.Sprintf("ABG pH %.2f / PaCO2 %.0f / PaO2 %.0f", m.ABGpH, m.PaCO2, m.PaO2))
+	}
+	if strings.Contains(id, "MALNUT") && m.HasBMI {
+		parts = append(parts, fmt.Sprintf("BMI %.1f", m.BMI))
+	}
+	if strings.Contains(id, "HF") && m.HasBNP {
+		parts = append(parts, fmt.Sprintf("BNP %.0f pg/mL", m.BNP))
+	}
+	if strings.Contains(id, "HYPONATREMIA") && m.HasSodium {
+		parts = append(parts, fmt.Sprintf("Na %.0f mEq/L", m.Sodium))
+	}
+	if strings.Contains(id, "HYPERK") && m.HasPotassium {
+		parts = append(parts, fmt.Sprintf("K %.1f mEq/L", m.Potassium))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func buildClarificationAndQueryPairs(
+	audit *domain.CDIAudit,
+	evaluations []domain.RuleEvaluationResult,
+	codingIssues []domain.CodingValidationIssue,
+	existingQueries []domain.PhysicianQuery,
+	metrics domain.ClinicalMetrics,
+) ([]string, []string) {
+	activeByRule := make(map[string]domain.PhysicianQuery)
+	for _, q := range existingQueries {
+		if q.Status == domain.QueryStatusCancelled || q.Status == domain.QueryStatusSuppressed {
 			continue
 		}
-		issue := strings.TrimSpace(q.DocumentationIssue)
-		if issue == "" {
-			issue = strings.TrimSpace(q.RuleID)
-		}
-		stmt := fmt.Sprintf("Based on your clinical judgment and the clinical findings documented above, please clarify %s for this encounter.", strings.TrimSuffix(issue, "."))
-		if !seen[stmt] {
-			seen[stmt] = true
-			out = append(out, stmt)
+		if _, exists := activeByRule[q.RuleID]; !exists {
+			activeByRule[q.RuleID] = q
 		}
 	}
-	if len(out) == 0 {
-		for _, g := range gaps {
-			if g.Outcome != domain.OutcomeQueryCandidate && g.Outcome != domain.OutcomeManualReview {
-				continue
+
+	var clarifications []string
+	var queryStmts []string
+	seenClar := map[string]bool{}
+
+	appendPair := func(clar, stmt string) {
+		clar = strings.TrimSpace(cleanGuidelineRef(clar))
+		stmt = strings.TrimSpace(cleanGuidelineRef(stmt))
+		if clar == "" || seenClar[clar] {
+			return
+		}
+		seenClar[clar] = true
+		clarifications = append(clarifications, clar)
+		queryStmts = append(queryStmts, stmt)
+	}
+
+	for _, ev := range evaluations {
+		if ev.Outcome != domain.OutcomeQueryCandidate && ev.Outcome != domain.OutcomeManualReview {
+			continue
+		}
+		if q, ok := activeByRule[ev.RuleID]; ok && q.Status == domain.QueryStatusAnswered {
+			continue // Already answered by provider; reflected in AdditionalClinicalFindings
+		}
+		gap := formatClinicalGapForReport(ev.RuleName, ev.DocumentationGap)
+		bio := biomarkerEvidenceForRule(ev.RuleID, metrics)
+		name := strings.TrimSpace(ev.RuleName)
+		clarLine := gap
+		if name != "" && gap != "" {
+			clarLine = fmt.Sprintf("%s: %s", name, gap)
+		} else if name != "" {
+			clarLine = name
+		}
+		if bio != "" && clarLine != "" {
+			clarLine = fmt.Sprintf("%s [Clinical evidence: %s]", clarLine, bio)
+		}
+
+		var stmt string
+		if q, ok := activeByRule[ev.RuleID]; ok {
+			qText := strings.TrimSpace(q.NonleadingQueryText)
+			if strings.HasPrefix(strings.ToLower(qText), "based on your clinical judgment") {
+				stmt = qText
 			}
-			name := strings.TrimSpace(g.RuleName)
-			if name == "" {
-				continue
+		}
+		if stmt == "" && ev.ProposedQueryDraft != nil {
+			draftText := strings.TrimSpace(ev.ProposedQueryDraft.NonleadingQueryText)
+			if strings.HasPrefix(strings.ToLower(draftText), "based on your clinical judgment") {
+				stmt = draftText
 			}
-			stmt := fmt.Sprintf("Based on your clinical judgment and the clinical findings documented above, please clarify %s for this encounter.", strings.TrimSuffix(name, "."))
-			if !seen[stmt] {
-				seen[stmt] = true
-				out = append(out, stmt)
+		}
+		if stmt == "" {
+			target := name
+			if target == "" {
+				target = gap
+			}
+			stmt = fmt.Sprintf("Based on your clinical judgment and the clinical findings documented above, please clarify %s for this encounter.", strings.TrimSuffix(target, "."))
+		}
+		if bio != "" && !strings.Contains(stmt, bio) {
+			stmt = strings.TrimSuffix(stmt, ".") + " (supported by " + bio + ")."
+		}
+		appendPair(clarLine, stmt)
+	}
+
+	for _, iss := range codingIssues {
+		msg := strings.TrimSpace(cleanGuidelineRef(iss.Message))
+		if msg == "" {
+			continue
+		}
+		stmt := fmt.Sprintf(
+			"Based on your clinical judgment and the clinical findings documented above, please clarify and confirm the final clinical diagnosis, linkage, or present-on-admission status regarding %s for this encounter.",
+			strings.TrimSuffix(msg, "."),
+		)
+		appendPair(msg, stmt)
+	}
+
+	// FY 2027 Sec. IV.H: Observation / Outpatient encounters cannot code uncertain diagnoses as established.
+	if audit != nil {
+		statusLower := strings.ToLower(strings.TrimSpace(audit.Demographics.PatientStatus))
+		if strings.Contains(statusLower, "observation") || strings.Contains(statusLower, "outpatient") {
+			uncertainText := strings.ToLower(audit.Diagnoses.UncertainOrConflictingDiag + " " + audit.Diagnoses.DischargeDiagnoses)
+			for _, kw := range []string{"probable", "suspected", "likely", "possible", "questionable", "rule out"} {
+				if strings.Contains(uncertainText, kw) {
+					clar := fmt.Sprintf("Outpatient/Observation Uncertain Diagnosis (FY 2027 Sec. IV.H): Documented diagnosis uses uncertain qualifier (%q), which cannot be coded as established in %s status without definitive confirmation.", kw, audit.Demographics.PatientStatus)
+					stmt := "Based on your clinical judgment and the clinical findings documented above, please clarify whether the suspected/uncertain condition is definitively confirmed or ruled out for this outpatient/observation encounter."
+					appendPair(clar, stmt)
+					break
+				}
 			}
 		}
 	}
-	if len(out) == 0 {
-		return []string{"Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter."}
+
+	if len(clarifications) == 0 {
+		return []string{"No documentation discrepancies, ambiguities, or missing specificity were identified for this encounter."},
+			[]string{"Based on your clinical judgment and the clinical findings documented above, no additional physician clarification is required for this encounter."}
 	}
-	return out
+	return clarifications, queryStmts
 }
 
 func renderMarkdownAuditReport(audit *domain.CDIAudit, r *domain.CDIAuditReport) string {
@@ -702,14 +867,14 @@ func renderMarkdownAuditReport(audit *domain.CDIAudit, r *domain.CDIAuditReport)
 	b.WriteString(fmt.Sprintf("- **Additional Clinical Findings:** %s\n\n", ci.AdditionalClinicalFindings))
 
 	b.WriteString("## Documentation Clarification\n\n")
-	for _, c := range r.DocumentationClarifications {
-		b.WriteString(fmt.Sprintf("- %s\n", c))
+	for i, c := range r.DocumentationClarifications {
+		b.WriteString(fmt.Sprintf("%d. %s\n", i+1, c))
 	}
 	b.WriteString("\n")
 
 	b.WriteString("## Physician Query\n\n")
-	for _, q := range r.PhysicianQueryStatements {
-		b.WriteString(fmt.Sprintf("- %s\n", q))
+	for i, q := range r.PhysicianQueryStatements {
+		b.WriteString(fmt.Sprintf("%d. %s\n", i+1, q))
 	}
 	return b.String()
 }

@@ -93,4 +93,17 @@ func TestBuildClinicalIndicatorsAndMarkdownTemplate(t *testing.T) {
 	if !bytes.HasPrefix(docxBytes, []byte("PK")) {
 		t.Fatalf("expected ZIP/DOCX header")
 	}
+
+	if isKeywordAffirmedInText("Sepsis negative on repeat blood cultures.", "sepsis") {
+		t.Fatalf("expected negated keyword to not be affirmed")
+	}
+	bio := biomarkerEvidenceForRule("RENAL_AKI_001", domain.ClinicalMetrics{
+		IsAKIByKDIGO:       true,
+		CreatinineCurrent:  2.40,
+		CreatinineBaseline: 1.20,
+		CreatinineDelta:    1.20,
+	})
+	if !strings.Contains(bio, "Creatinine 2.40") {
+		t.Fatalf("expected quantitative biomarker evidence, got %q", bio)
+	}
 }
